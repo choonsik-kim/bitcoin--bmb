@@ -116,8 +116,19 @@ async def get_block_hex(session, api_base, block_hash):
 
 
 def submit_block(bitcoin_cli, chain, block_hex, timeout=DEFAULT_TIMEOUT):
-    cmd = [bitcoin_cli, f"-{chain}", "submitblock", block_hex]
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    # 명령줄 매개변수 대신 stdin으로 블록 hex 전달 (긴 인자 길이 제한 회피)
+    cmd = [bitcoin_cli, f"-{chain}", "submitblock"]
+    try:
+        proc = subprocess.run(
+            cmd,
+            input=block_hex,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError("submitblock 타임아웃") from e
+
     if proc.returncode != 0:
         raise RuntimeError(f"bitcoin-cli 오류: {proc.stderr or proc.stdout}")
     return (proc.stdout or "").strip()
