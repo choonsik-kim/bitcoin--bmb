@@ -178,6 +178,8 @@ public:
     static std::unique_ptr<const CChainParams> TestNet() { const TestNetOptions opts{}; return TestNet(opts); }
     static std::unique_ptr<const CChainParams> TestNet4(const TestNetOptions& options);
     static std::unique_ptr<const CChainParams> TestNet4() { const TestNetOptions opts{}; return TestNet4(opts); }
+    static std::unique_ptr<const CChainParams> BMB(const MainNetOptions& options);
+    static std::unique_ptr<const CChainParams> BMB() { const MainNetOptions opts{}; return BMB(opts); }
 
 protected:
     CChainParams() = default;
