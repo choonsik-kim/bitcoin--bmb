@@ -116,8 +116,8 @@ async def get_block_hex(session, api_base, block_hash):
 
 
 def submit_block(bitcoin_cli, chain, block_hex, timeout=DEFAULT_TIMEOUT):
-    # 명령줄 매개변수 대신 stdin으로 블록 hex 전달 (긴 인자 길이 제한 회피)
-    cmd = [bitcoin_cli, f"-{chain}", "submitblock"]
+    # -stdin을 사용하여 stdin에서 hexdata 매개변수를 읽도록 지시
+    cmd = [bitcoin_cli, f"-{chain}", "-stdin", "submitblock"]
     try:
         proc = subprocess.run(
             cmd,
