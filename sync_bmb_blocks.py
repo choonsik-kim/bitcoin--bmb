@@ -176,33 +176,36 @@ async def run(args):
             for h in heights
         ]
 
-        for height, task in zip(heights, tasks):
-            prefix = f"[{height}/{end}]"
-            try:
-                block_hash, block_hex = await task
-                result = submit_block(args.bitcoin_cli, args.chain, block_hex)
-                if result == "":
-                    submitted += 1
-                    log(f"{prefix} OK  {block_hash[:16]}...")
-                elif result == "duplicate":
-                    skipped += 1
-                    log(f"{prefix} SKIP (duplicate) {block_hash[:16]}...")
-                else:
-                    failed += 1
-                    log(f"{prefix} FAIL ({result}) {block_hash[:16]}...")
-                    if args.stop_on_error:
-                        for t in tasks:
-                            t.cancel()
-                        break
-            except asyncio.CancelledError:
-                break
-            except Exception as e:
-                failed += 1
-                log(f"{prefix} ERROR: {e}")
-                if args.stop_on_error:
-                    for t in tasks:
-                        t.cancel()
+        try:
+            for height, task in zip(heights, tasks):
+                prefix = f"[{height}/{end}]"
+                try:
+                    block_hash, block_hex = await task
+                    result = submit_block(args.bitcoin_cli, args.chain, block_hex)
+                    if result == "":
+                        submitted += 1
+                        log(f"{prefix} OK  {block_hash[:16]}...")
+                    elif result == "duplicate":
+                        skipped += 1
+                        log(f"{prefix} SKIP (duplicate) {block_hash[:16]}...")
+                    else:
+                        failed += 1
+                        log(f"{prefix} FAIL ({result}) {block_hash[:16]}...")
+                        if args.stop_on_error:
+                            break
+                except asyncio.CancelledError:
                     break
+                except Exception as e:
+                    failed += 1
+                    log(f"{prefix} ERROR: {e}")
+                    if args.stop_on_error:
+                        break
+        finally:
+            # 남아있는 task를 취소하고 정리하여 "Task was destroyed but it is pending!" 방지
+            for t in tasks:
+                if not t.done():
+                    t.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
     cache.close()
     log(f"\n[완료] 제출 성공: {submitted}, 중복: {skipped}, 실패: {failed}")
