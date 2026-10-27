@@ -250,7 +250,7 @@ public:
         consensus.BIP65Height = 388381;
         consensus.BIP66Height = 363725;
         consensus.CSVHeight = 419328;
-        consensus.SegwitHeight = 481824;
+        consensus.SegwitHeight = 1;
         consensus.MinBIP9WarningHeight = 711648;
         consensus.powLimit = uint256{"00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
         consensus.nPowTargetTimespan = 14 * 24 * 60 * 60; // two weeks
