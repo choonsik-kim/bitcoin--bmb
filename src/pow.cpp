@@ -11,10 +11,50 @@
 #include <uint256.h>
 #include <util/check.h>
 
+// BMB: 52,501 블록 이후 매 블록마다 난이도를 재계산하는 전용 함수.
+// 기존 CalculateNextWorkRequired를 1블록 주기에 맞게 변형한 것으로,
+// nActualTimespan은 직전 블록과의 시간차를 사용하고 클램프 범위도 1블록 기준으로 조정한다.
+// (실제 BMB 알고리즘이 ASERT/LWMA 등으로 확인되면 이 함수만 교체하면 된다.)
+unsigned int CalculateNextWorkRequiredBMB(const CBlockIndex* pindexLast, int64_t nFirstBlockTime, const Consensus::Params& params)
+{
+    if (params.fPowNoRetargeting)
+        return pindexLast->nBits;
+
+    // 1블록 간격 기준 목표 시간 (nPowTargetSpacing)
+    const int64_t nTargetSpacing = params.nPowTargetSpacing;
+
+    // Limit adjustment step: 1블록 간격에 맞게 목표 시간의 1/4 ~ 4배로 클램프
+    int64_t nActualTimespan = pindexLast->GetBlockTime() - nFirstBlockTime;
+    if (nActualTimespan < nTargetSpacing / 4)
+        nActualTimespan = nTargetSpacing / 4;
+    if (nActualTimespan > nTargetSpacing * 4)
+        nActualTimespan = nTargetSpacing * 4;
+
+    // Retarget
+    const arith_uint256 bnPowLimit = UintToArith256(params.powLimit);
+    arith_uint256 bnNew;
+    bnNew.SetCompact(pindexLast->nBits);
+
+    bnNew *= nActualTimespan;
+    bnNew /= nTargetSpacing;
+
+    if (bnNew > bnPowLimit)
+        bnNew = bnPowLimit;
+
+    return bnNew.GetCompact();
+}
+
 unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params)
 {
     assert(pindexLast != nullptr);
     unsigned int nProofOfWorkLimit = UintToArith256(params.powLimit).GetCompact();
+
+    // BMB: 52,501 블록 이후에는 매 블록마다 난이도를 재계산한다.
+    if (pindexLast->nHeight + 1 >= 52501) {
+        const CBlockIndex* pindexFirst = pindexLast->GetAncestor(pindexLast->nHeight);
+        assert(pindexFirst);
+        return CalculateNextWorkRequiredBMB(pindexLast, pindexFirst->GetBlockTime(), params);
+    }
 
     // Only change once per difficulty adjustment interval
     if ((pindexLast->nHeight+1) % params.DifficultyAdjustmentInterval() != 0)
