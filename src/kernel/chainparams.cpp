@@ -279,16 +279,32 @@ public:
         m_assumed_blockchain_size = 0;
         m_assumed_chain_state_size = 0;
 
-        const char* bmb_genesis_msg = "Nova Bedfodia - Lucem Diffundo (New Bedfod, We light the World)";
-        const CScript bmb_genesis_script = CScript() << "04678afdb0fe5548271967f1a67130b7105cd6a828e03909a67962e0ea1f61deb649f6bc3f4cef38c4f35504e51ec112de5c384df7ba0b8d578a4c702b6bf11d5f"_hex << OP_CHECKSIG;
-        genesis = CreateGenesisBlock(bmb_genesis_msg,
-                bmb_genesis_script,
-                1768089600,
-                1949182618,
-                0x1d00ffff,
-                1,
-                3.125 * COIN);
+        const auto sig_bytes = ParseHex("04ffff001d0104414e6f766120426564666f72646961202d204c7563656d2044696666756e646f20284e657720426564666f642c205765206c696768742074686520576f726c6429");
+        const auto pubkey_bytes = ParseHex("21000000000000000000000000000000000000000000000000000000000000000000ac");
+
+        CMutableTransaction bmb_coinbase;
+        bmb_coinbase.version = 1;
+        bmb_coinbase.vin.resize(1);
+        bmb_coinbase.vin[0].prevout.SetNull();
+        bmb_coinbase.vin[0].prevout.n = 0xffffffff;
+        bmb_coinbase.vin[0].scriptSig = CScript(sig_bytes.begin(), sig_bytes.end());
+        bmb_coinbase.vin[0].nSequence = 0xffffffff;
+        bmb_coinbase.vout.resize(1);
+        bmb_coinbase.vout[0].nValue = 312500000;
+        bmb_coinbase.vout[0].scriptPubKey = CScript(pubkey_bytes.begin(), pubkey_bytes.end());
+        bmb_coinbase.nLockTime = 0;
+
+        genesis = CBlock();
+        genesis.nTime = 1768089600;
+        genesis.nBits = 0x1d00ffff;
+        genesis.nNonce = 1949182618;
+        genesis.nVersion = 1;
+        genesis.vtx.push_back(MakeTransactionRef(std::move(bmb_coinbase)));
+        genesis.hashPrevBlock.SetNull();
+        genesis.hashMerkleRoot = BlockMerkleRoot(genesis);
+
         consensus.hashGenesisBlock = genesis.GetHash();
+        assert(genesis.vtx[0]->vin[0].scriptSig.size() == 73);
         assert(consensus.hashGenesisBlock == uint256{"000000002f614682b2b4014d4948eeccf606221496572b2e7e6864404c36a163"});
         assert(genesis.hashMerkleRoot == uint256{"973ece3ce18f0c90effc5664a32f359406c80baf030be9b82aa6fff19611cc1a"});
 
