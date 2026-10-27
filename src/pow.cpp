@@ -14,8 +14,10 @@
 // BMB: ASERT(aserti32d) 난이도 조정 파라미터.
 // BCH의 ASERT와 동일한 초기값을 사용하며, bad-diffbits 발생 시 이 값들을 조정한다.
 // - BMB_ASERT_ANCHOR_HEIGHT: 앵커 블록 높이 (이 블록의 nBits를 기준으로 계산)
+// - BMB_ASERT_ANCHOR_BITS: 앵커 블록의 nBits (고정값)
 // - BMB_ASERT_HALF_LIFE: half-life (초). BCH 기본값은 2일(172800초).
 static constexpr int BMB_ASERT_ANCHOR_HEIGHT = 52500;
+static constexpr uint32_t BMB_ASERT_ANCHOR_BITS = 0x1a01a53d;
 static constexpr int64_t BMB_ASERT_HALF_LIFE = 172800; // 2 days
 
 // BMB: ASERT(aserti32d) 방식의 1블록 주기 난이도 계산.
@@ -101,7 +103,7 @@ unsigned int GetNextBmbWorkRequired(const CBlockIndex* pindexLast, const Consens
     // 최종 target = anchor_target * 2^exponent
     const arith_uint256 bnPowLimit = UintToArith256(params.powLimit);
     arith_uint256 bnAnchorTarget;
-    bnAnchorTarget.SetCompact(anchor->nBits);
+    bnAnchorTarget.SetCompact(BMB_ASERT_ANCHOR_BITS);
 
     arith_uint256 bnNew = bnAnchorTarget;
 
