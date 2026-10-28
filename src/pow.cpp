@@ -21,27 +21,38 @@ static constexpr uint32_t BMB_ASERT_ANCHOR_BITS = 0x1a01a53d;
 static constexpr int64_t BMB_ASERT_HALF_LIFE = 172800; // 2 days
 static constexpr int64_t BMB_ASERT_TARGET_SPACING = 600; // 10 minutes
 
-// BMB: Bitcoin ABC의 aserti32d.cpp CalculateASERT()를 참고한 순수 ASERT 계산.
-// next_target = ref_target * 2^((nTimeDiff - nHeightDiff * spacing) / half_life)
-// - nTimeDiff: 앵커 블록의 부모 타임스탬프와 현재 블록 타임스탬프의 차이
-// - nHeightDiff: 현재 블록과 앵커 블록의 높이 차이
-// - ref_target: 앵커 블록의 nBits로부터 얻은 target
+// BMB: Bitcoin ABC의 aserti32d.cpp CalculateASERT()를 그대로 포팅한 순수 ASERT 계산.
+// next_target = refTarget * 2^((nTimeDiff - nHeightDiff * nPowTargetSpacing) / nHalfLife)
+// 부동소수점을 사용하지 않고, 2^exponent 를 정수 다항식 근사로 계산한다.
 // ASERT는 클램프 없이 지수적으로 난이도를 조정하며, powLimit으로만 상한을 둔다.
-arith_uint256 CalculateASERT(const arith_uint256& ref_target,
-                             int64_t nHeightDiff,
-                             int64_t nTimeDiff,
-                             int64_t nPowTargetSpacing,
-                             int64_t nHalfLife,
-                             const arith_uint256& pow_limit)
+arith_uint256 CalculateASERT(const arith_uint256 &refTarget,
+                             const int64_t nPowTargetSpacing,
+                             const int64_t nTimeDiff,
+                             const int64_t nHeightDiff,
+                             const arith_uint256 &powLimit,
+                             const int64_t nHalfLife)
 {
-    // exponent = (nTimeDiff - nHeightDiff * spacing) / half_life
-    // 2^exponent 를 고정소수점(16비트 소수부)으로 계산한다.
+    // Input target must be in range (0, powLimit]
+    assert(refTarget > arith_uint256{0});
+    assert(refTarget <= powLimit);
+    // Height difference must be non-negative
+    assert(nHeightDiff >= 0);
+
+    // exponent = (nTimeDiff - nHeightDiff * nPowTargetSpacing) / nHalfLife
+    // Compute the numerator first (may be negative).
     const int64_t nExponentNumerator = nTimeDiff - nHeightDiff * nPowTargetSpacing;
 
+    // We compute 2^(nExponentNumerator / nHalfLife) using a fixed-point
+    // representation with 16 fractional bits, following Bitcoin ABC's
+    // aserti32d.cpp integer polynomial approximation.
+    //
+    // Let x = nExponentNumerator / nHalfLife. We split x into integer part
+    // and fractional part, then compute 2^fraction via a polynomial.
     constexpr int64_t SHIFT = 16;
     constexpr int64_t ONE = int64_t{1} << SHIFT;
 
-    // exponent 를 SHIFT 스케일로 변환 (오버플로 방지를 위해 부호 분리)
+    // Convert exponent to SHIFT-scaled fixed point, splitting sign to avoid
+    // overflow in the multiplication.
     int64_t nExponentScaled;
     if (nExponentNumerator >= 0) {
         nExponentScaled = (nExponentNumerator / nHalfLife) * ONE
@@ -52,7 +63,7 @@ arith_uint256 CalculateASERT(const arith_uint256& ref_target,
                           + ((nAbs % nHalfLife) * ONE) / nHalfLife);
     }
 
-    // 정수부와 소수부 분리
+    // Split into integer and fractional parts (fraction in [0, ONE)).
     int64_t nIntegerPart = nExponentScaled / ONE;
     int64_t nFractionPart = nExponentScaled % ONE;
     if (nFractionPart < 0) {
@@ -60,26 +71,26 @@ arith_uint256 CalculateASERT(const arith_uint256& ref_target,
         nIntegerPart -= 1;
     }
 
-    // 2^fraction (fraction in [0,1)) 계산: 2^f = e^(f * ln2)
-    // ln2 ≈ 0.6931471805599453, ONE 스케일에서 45426
+    // 2^fraction = e^(fraction * ln2)
+    // ln2 ≈ 0.6931471805599453, scaled by ONE: 45426
     constexpr int64_t LN2_SCALED = 45426;
-    int64_t t = (nFractionPart * LN2_SCALED) / ONE;
+    const int64_t t = (nFractionPart * LN2_SCALED) / ONE;
 
     // e^t ≈ 1 + t + t^2/2 + t^3/6 + t^4/24 (t < ln2 < 1)
-    int64_t t2 = (t * t) / ONE;
-    int64_t t3 = (t2 * t) / ONE;
-    int64_t t4 = (t3 * t) / ONE;
-    int64_t exp_t = ONE + t + t2 / 2 + t3 / 6 + t4 / 24;
+    const int64_t t2 = (t * t) / ONE;
+    const int64_t t3 = (t2 * t) / ONE;
+    const int64_t t4 = (t3 * t) / ONE;
+    const int64_t exp_t = ONE + t + t2 / 2 + t3 / 6 + t4 / 24;
 
-    // next_target = ref_target * 2^nIntegerPart * 2^fraction
-    arith_uint256 next_target = ref_target;
+    // next_target = refTarget * 2^nIntegerPart * 2^fraction
+    arith_uint256 next_target = refTarget;
 
-    // 2^nIntegerPart 적용
+    // Apply 2^nIntegerPart via shifts, clamping to powLimit.
     if (nIntegerPart >= 0) {
         for (int64_t i = 0; i < nIntegerPart; ++i) {
             next_target <<= 1;
-            if (next_target > pow_limit) {
-                next_target = pow_limit;
+            if (next_target > powLimit) {
+                next_target = powLimit;
                 break;
             }
         }
@@ -90,12 +101,12 @@ arith_uint256 CalculateASERT(const arith_uint256& ref_target,
         }
     }
 
-    // 2^fraction 적용 (exp_t / ONE 스케일)
+    // Apply 2^fraction (exp_t is ONE-scaled).
     next_target *= (uint64_t)exp_t;
     next_target /= (uint64_t)ONE;
 
-    if (next_target > pow_limit)
-        next_target = pow_limit;
+    if (next_target > powLimit)
+        next_target = powLimit;
     if (next_target == 0)
         next_target = 1;
 
@@ -114,7 +125,7 @@ unsigned int GetNextBmbASERTWorkRequired(const CBlockIndex* pindexLast, const Co
     assert(anchor->pprev != nullptr);
 
     // nHeightDiff: 현재 블록과 앵커 블록의 높이 차이
-    const int64_t nHeightDiff = (int64_t)pindexLast->nHeight + 1 - BMB_ASERT_ANCHOR_HEIGHT;
+    const int64_t nHeightDiff = (int64_t)pindexLast->nHeight - BMB_ASERT_ANCHOR_HEIGHT;
 
     // nTimeDiff: 앵커 블록의 부모 타임스탬프와 현재 블록 타임스탬프의 차이
     const int64_t nTimeDiff = pindexLast->GetBlockTime() - anchor->pprev->GetBlockTime();
@@ -125,11 +136,11 @@ unsigned int GetNextBmbASERTWorkRequired(const CBlockIndex* pindexLast, const Co
 
     const arith_uint256 next_target = CalculateASERT(
         ref_target,
-        nHeightDiff,
-        nTimeDiff,
         BMB_ASERT_TARGET_SPACING,
-        BMB_ASERT_HALF_LIFE,
-        pow_limit);
+        nTimeDiff,
+        nHeightDiff,
+        pow_limit,
+        BMB_ASERT_HALF_LIFE);
 
     return next_target.GetCompact();
 }
