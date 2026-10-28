@@ -19,45 +19,37 @@
 static constexpr int BMB_ASERT_ANCHOR_HEIGHT = 52500;
 static constexpr uint32_t BMB_ASERT_ANCHOR_BITS = 0x1a01a53d;
 static constexpr int64_t BMB_ASERT_HALF_LIFE = 172800; // 2 days
+static constexpr int64_t BMB_ASERT_TARGET_SPACING = 600; // 10 minutes
 
-// BMB: ASERT(aserti32d) 방식의 1블록 주기 난이도 계산.
-// Bitcoin ABC의 aserti32d.cpp 구현을 참고하였다.
-// next_target = anchor_target * 2^((time_delta - height_delta * spacing) / half_life)
-// 여기서 time_delta = pindexLast->GetBlockTime() - anchor->GetBlockTime(),
-//       height_delta = pindexLast->nHeight + 1 - anchor_height.
-unsigned int GetNextBmbWorkRequired(const CBlockIndex* pindexLast, const Consensus::Params& params)
+// BMB: Bitcoin ABC의 aserti32d.cpp CalculateASERT()를 참고한 순수 ASERT 계산.
+// next_target = ref_target * 2^((nTimeDiff - nHeightDiff * spacing) / half_life)
+// - nTimeDiff: 앵커 블록의 부모 타임스탬프와 현재 블록 타임스탬프의 차이
+// - nHeightDiff: 현재 블록과 앵커 블록의 높이 차이
+// - ref_target: 앵커 블록의 nBits로부터 얻은 target
+// ASERT는 클램프 없이 지수적으로 난이도를 조정하며, powLimit으로만 상한을 둔다.
+arith_uint256 CalculateASERT(const arith_uint256& ref_target,
+                             int64_t nHeightDiff,
+                             int64_t nTimeDiff,
+                             int64_t nPowTargetSpacing,
+                             int64_t nHalfLife,
+                             const arith_uint256& pow_limit)
 {
-    if (params.fPowNoRetargeting)
-        return pindexLast->nBits;
-
-    const CBlockIndex* anchor = pindexLast->GetAncestor(BMB_ASERT_ANCHOR_HEIGHT);
-    assert(anchor != nullptr);
-
-    const int64_t nTargetSpacing = params.nPowTargetSpacing;
-    const int64_t nHeightDelta = (int64_t)pindexLast->nHeight + 1 - BMB_ASERT_ANCHOR_HEIGHT;
-    const int64_t nTimeDelta = pindexLast->GetBlockTime() - anchor->GetBlockTime();
-
-    // exponent = (time_delta - height_delta * spacing) / half_life
+    // exponent = (nTimeDiff - nHeightDiff * spacing) / half_life
     // 2^exponent 를 고정소수점(16비트 소수부)으로 계산한다.
-    // ASERT는 클램프 없이 지수적으로 난이도를 조정한다.
-    const int64_t nExponentNumerator = nTimeDelta - nHeightDelta * nTargetSpacing;
+    const int64_t nExponentNumerator = nTimeDiff - nHeightDiff * nPowTargetSpacing;
 
-    // 2^(x) 계산: x = nExponentNumerator / BMB_ASERT_HALF_LIFE
-    // 정밀도를 위해 2^16 스케일을 사용한다.
     constexpr int64_t SHIFT = 16;
     constexpr int64_t ONE = int64_t{1} << SHIFT;
 
-    // exponent 를 SHIFT 스케일로 변환
-    // nExponentNumerator * ONE / BMB_ASERT_HALF_LIFE
-    // 오버플로 방지를 위해 부호를 분리하여 계산한다.
+    // exponent 를 SHIFT 스케일로 변환 (오버플로 방지를 위해 부호 분리)
     int64_t nExponentScaled;
     if (nExponentNumerator >= 0) {
-        nExponentScaled = (nExponentNumerator / BMB_ASERT_HALF_LIFE) * ONE
-                        + ((nExponentNumerator % BMB_ASERT_HALF_LIFE) * ONE) / BMB_ASERT_HALF_LIFE;
+        nExponentScaled = (nExponentNumerator / nHalfLife) * ONE
+                        + ((nExponentNumerator % nHalfLife) * ONE) / nHalfLife;
     } else {
         const int64_t nAbs = -nExponentNumerator;
-        nExponentScaled = -((nAbs / BMB_ASERT_HALF_LIFE) * ONE
-                          + ((nAbs % BMB_ASERT_HALF_LIFE) * ONE) / BMB_ASERT_HALF_LIFE);
+        nExponentScaled = -((nAbs / nHalfLife) * ONE
+                          + ((nAbs % nHalfLife) * ONE) / nHalfLife);
     }
 
     // 정수부와 소수부 분리
@@ -68,72 +60,78 @@ unsigned int GetNextBmbWorkRequired(const CBlockIndex* pindexLast, const Consens
         nIntegerPart -= 1;
     }
 
-    // 2^fraction (fraction in [0, 1)) 를 테일러/이항 근사 없이
-    // 반복 제곱으로 계산: 2^(fraction) = exp(fraction * ln2)
-    // 여기서는 정밀도보다 안전성을 우선하여, 2^fraction 을
-    // 1 + fraction*ln2 + ... 대신 이진 분해로 근사한다.
-    // 간단하고 정확한 방법: 2^fraction ≈ (1 + fraction/2^16)^(2^16) 근사는 부정확하므로
-    // 2^fraction 을 16비트 정밀도로 계산하기 위해 반복 곱셈을 사용한다.
-    // fraction = nFractionPart / ONE
-    // 2^fraction = product_{i=1..16} (1 + b_i * 2^-i) 의 근사 대신,
-    // 정확도를 위해 2^(nFractionPart / ONE) 을 직접 계산한다.
-    // 여기서는 2^x = e^(x ln2) 를 이용하되, 정수 지수부는 시프트로 처리한다.
-
-    // 2^fraction 계산 (fraction in [0,1)): 이진 전개
-    // 2^f = 1 + f*ln2 + (f*ln2)^2/2! + ...
-    // 16비트 정밀도면 충분하므로, ln2 를 고정소수점으로 사용한다.
-    // ln2 ≈ 0.6931471805599453
-    // ONE 스케일에서 ln2_scaled = 0.6931471805599453 * 65536 ≈ 45426
+    // 2^fraction (fraction in [0,1)) 계산: 2^f = e^(f * ln2)
+    // ln2 ≈ 0.6931471805599453, ONE 스케일에서 45426
     constexpr int64_t LN2_SCALED = 45426;
-
-    // t = fraction * ln2 (ONE 스케일)
-    // nFractionPart in [0, ONE), LN2_SCALED in ONE scale
-    // t = nFractionPart * LN2_SCALED / ONE
     int64_t t = (nFractionPart * LN2_SCALED) / ONE;
 
     // e^t ≈ 1 + t + t^2/2 + t^3/6 + t^4/24 (t < ln2 < 1)
-    // ONE 스케일 유지
     int64_t t2 = (t * t) / ONE;
     int64_t t3 = (t2 * t) / ONE;
     int64_t t4 = (t3 * t) / ONE;
     int64_t exp_t = ONE + t + t2 / 2 + t3 / 6 + t4 / 24;
 
-    // 2^exponent = 2^nIntegerPart * 2^fraction
-    // 2^fraction = exp_t (ONE 스케일)
-    // 최종 target = anchor_target * 2^exponent
-    const arith_uint256 bnPowLimit = UintToArith256(params.powLimit);
-    arith_uint256 bnAnchorTarget;
-    bnAnchorTarget.SetCompact(BMB_ASERT_ANCHOR_BITS);
-
-    arith_uint256 bnNew = bnAnchorTarget;
+    // next_target = ref_target * 2^nIntegerPart * 2^fraction
+    arith_uint256 next_target = ref_target;
 
     // 2^nIntegerPart 적용
     if (nIntegerPart >= 0) {
-        // 오버플로 방지: powLimit 보다 커지면 powLimit 으로 클램프
         for (int64_t i = 0; i < nIntegerPart; ++i) {
-            bnNew <<= 1;
-            if (bnNew > bnPowLimit) {
-                bnNew = bnPowLimit;
+            next_target <<= 1;
+            if (next_target > pow_limit) {
+                next_target = pow_limit;
                 break;
             }
         }
     } else {
         for (int64_t i = 0; i < -nIntegerPart; ++i) {
-            bnNew >>= 1;
-            if (bnNew == 0) break;
+            next_target >>= 1;
+            if (next_target == 0) break;
         }
     }
 
     // 2^fraction 적용 (exp_t / ONE 스케일)
-    bnNew *= (uint64_t)exp_t;
-    bnNew /= (uint64_t)ONE;
+    next_target *= (uint64_t)exp_t;
+    next_target /= (uint64_t)ONE;
 
-    if (bnNew > bnPowLimit)
-        bnNew = bnPowLimit;
-    if (bnNew == 0)
-        bnNew = 1;
+    if (next_target > pow_limit)
+        next_target = pow_limit;
+    if (next_target == 0)
+        next_target = 1;
 
-    return bnNew.GetCompact();
+    return next_target;
+}
+
+// BMB: 52,501 블록 이후 매 블록마다 호출되는 ASERT 난이도 계산.
+// 앵커 블록(52,500)의 부모 타임스탬프를 기준으로 nTimeDiff를 계산한다.
+unsigned int GetNextBmbASERTWorkRequired(const CBlockIndex* pindexLast, const Consensus::Params& params)
+{
+    if (params.fPowNoRetargeting)
+        return pindexLast->nBits;
+
+    const CBlockIndex* anchor = pindexLast->GetAncestor(BMB_ASERT_ANCHOR_HEIGHT);
+    assert(anchor != nullptr);
+    assert(anchor->pprev != nullptr);
+
+    // nHeightDiff: 현재 블록과 앵커 블록의 높이 차이
+    const int64_t nHeightDiff = (int64_t)pindexLast->nHeight + 1 - BMB_ASERT_ANCHOR_HEIGHT;
+
+    // nTimeDiff: 앵커 블록의 부모 타임스탬프와 현재 블록 타임스탬프의 차이
+    const int64_t nTimeDiff = pindexLast->GetBlockTime() - anchor->pprev->GetBlockTime();
+
+    const arith_uint256 pow_limit = UintToArith256(params.powLimit);
+    arith_uint256 ref_target;
+    ref_target.SetCompact(BMB_ASERT_ANCHOR_BITS);
+
+    const arith_uint256 next_target = CalculateASERT(
+        ref_target,
+        nHeightDiff,
+        nTimeDiff,
+        BMB_ASERT_TARGET_SPACING,
+        BMB_ASERT_HALF_LIFE,
+        pow_limit);
+
+    return next_target.GetCompact();
 }
 
 unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params)
@@ -143,7 +141,7 @@ unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHead
 
     // BMB: 52,501 블록 이후에는 ASERT 방식으로 매 블록마다 난이도를 재계산한다.
     if (pindexLast->nHeight + 1 >= 52501) {
-        return GetNextBmbWorkRequired(pindexLast, params);
+        return GetNextBmbASERTWorkRequired(pindexLast, params);
     }
 
     // Only change once per difficulty adjustment interval
