@@ -28,3 +28,9 @@ target/
 
 /ci/scratch/
 .aider*
+
+# Local SQLite cache files
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
