@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """BMB Esplora API(blockchain.mobick.info)에서 블록을 가져와 bmbnet 노드에 submitblock으로 주입하는 스크립트.
 
 성능 개선:
@@ -6,6 +6,15 @@
 - asyncio.Semaphore로 블록 hex 조회 동시성 제어 (기본 5)
 - SQLite 캐싱으로 재실행 시 API 호출 최소화
 - submitblock은 체인 순서 보장을 위해 순차 실행
+
+시작 높이 결정 우선순위 (--start-height 미지정 시):
+  1. 로컬 노드 getblockcount 결과 + 1
+  2. 캐시 DB(sync_bmb_blocks_cache.sqlite) 최대 height + 1
+  3. 둘 다 실패하면 1부터
+
+사용 예:
+  python sync_bmb_blocks.py --bitcoin-cli .\\build\\bin\\Debug\\bitcoin-cli.exe --concurrency 5
+  python sync_bmb_blocks.py --bitcoin-cli .\\build\\bin\\Debug\\bitcoin-cli.exe --start-height 68278
 """
 
 import argparse
@@ -59,6 +68,13 @@ class BlockCache:
             (height, block_hash, block_hex),
         )
         self.conn.commit()
+
+    def max_height(self):
+        """캐시에 저장된 가장 높은 블록 높이를 반환. 없으면 None."""
+        row = self.conn.execute("SELECT MAX(height) FROM blocks").fetchone()
+        if row is None or row[0] is None:
+            return None
+        return int(row[0])
 
     def close(self):
         self.conn.close()
@@ -134,6 +150,24 @@ def submit_block(bitcoin_cli, chain, block_hex, timeout=DEFAULT_TIMEOUT):
     return (proc.stdout or "").strip()
 
 
+def get_local_tip_height(bitcoin_cli, chain, timeout=DEFAULT_TIMEOUT):
+    """로컬 노드의 현재 블록 높이를 조회한다. (getblockcount)"""
+    cmd = [bitcoin_cli, f"-{chain}", "getblockcount"]
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError("getblockcount 타임아웃") from e
+
+    if proc.returncode != 0:
+        raise RuntimeError(f"bitcoin-cli 오류: {proc.stderr or proc.stdout}")
+    return int((proc.stdout or "").strip())
+
+
 async def fetch_block(session, api_base, height, semaphore, cache):
     """캐시 우선 조회. 없으면 API에서 가져와 캐시에 저장."""
     cached = cache.get(height)
@@ -167,14 +201,38 @@ async def run(args):
             cache.close()
             return 1
 
-        start = max(1, args.start_height)
+        # 시작 높이 결정
+        if args.start_height is not None:
+            start = max(1, args.start_height)
+            log(f"[정보] 수동 지정 시작 높이: {start}")
+        else:
+            start = None
+
+            # 1순위: 로컬 노드 현재 높이
+            try:
+                local_tip = get_local_tip_height(args.bitcoin_cli, args.chain)
+                start = local_tip + 1
+                log(f"[정보] 로컬 노드 높이: {local_tip} → 시작 높이: {start}")
+            except Exception as e:
+                log(f"[경고] 로컬 노드 높이 조회 실패: {e}")
+
+            # 2순위: 캐시 DB 최대 높이
+            if start is None:
+                cache_max = cache.max_height()
+                if cache_max is not None:
+                    start = cache_max + 1
+                    log(f"[정보] 캐시 DB 최대 높이: {cache_max} → 시작 높이: {start}")
+                else:
+                    start = 1
+                    log("[정보] 캐시 없음 → 시작 높이: 1")
+
         end = tip if args.end_height is None else min(args.end_height, tip)
 
-        log(f"[정보] tip height: {tip}")
-        log(f"[정보] 처리 범위: {start} ~ {end} (총 {end - start + 1}개)")
+        log(f"[정보] API tip height: {tip}")
+        log(f"[정보] 처리 범위: {start} ~ {end} (총 {max(0, end - start + 1)}개)")
 
         if start > end:
-            log("[정보] 처리할 블록 없음")
+            log("[정보] 처리할 블록 없음 (이미 최신 상태)")
             cache.close()
             return 0
 
@@ -228,13 +286,25 @@ def main():
     parser.add_argument("--api-base", default=DEFAULT_API_BASE)
     parser.add_argument("--chain", default=DEFAULT_CHAIN)
     parser.add_argument("--bitcoin-cli", default=DEFAULT_BITCOIN_CLI)
-    parser.add_argument("--start-height", type=int, default=1)
+    parser.add_argument(
+        "--start-height",
+        type=int,
+        default=None,
+        help="시작 높이 (미지정 시: 로컬 노드 높이 → 캐시 DB 최대 높이 순으로 자동 결정)",
+    )
     parser.add_argument("--end-height", type=int, default=None)
     parser.add_argument("--stop-on-error", action="store_true")
-    parser.add_argument("--concurrency", type=int, default=DEFAULT_CONCURRENCY,
-                        help=f"동시 API 요청 수 (기본: {DEFAULT_CONCURRENCY})")
-    parser.add_argument("--cache-db", default=DEFAULT_CACHE_DB,
-                        help=f"SQLite 캐시 파일 경로 (기본: {DEFAULT_CACHE_DB})")
+    parser.add_argument(
+        "--concurrency",
+        type=int,
+        default=DEFAULT_CONCURRENCY,
+        help=f"동시 API 요청 수 (기본: {DEFAULT_CONCURRENCY})",
+    )
+    parser.add_argument(
+        "--cache-db",
+        default=DEFAULT_CACHE_DB,
+        help=f"SQLite 캐시 파일 경로 (기본: {DEFAULT_CACHE_DB})",
+    )
     args = parser.parse_args()
 
     try:
