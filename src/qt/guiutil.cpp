@@ -111,6 +111,9 @@ static std::string DummyAddress(const CChainParams &params)
     std::string addr;
     switch (params.GetChainType()) {
     case ChainType::MAIN:
+    case ChainType::BMBNET:
+    case ChainType::MOBICKOLD:
+        // bmbnet / mobickold use the same address prefixes and bech32 HRP as Bitcoin mainnet
         addr = "bc1p35yvjel7srp783ztf8v6jdra7dhfzk5jaun8xz2qp6ws7z80n4tq2jku9f";
         break;
     case ChainType::SIGNET:

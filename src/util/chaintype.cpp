@@ -24,6 +24,8 @@ std::string ChainTypeToString(ChainType chain)
         return "regtest";
     case ChainType::BMBNET:
         return "bmbnet";
+    case ChainType::MOBICKOLD:
+        return "mobickold";
     }
     assert(false);
 }
@@ -42,6 +44,8 @@ std::optional<ChainType> ChainTypeFromString(std::string_view chain)
         return ChainType::REGTEST;
     } else if (chain == "bmbnet") {
         return ChainType::BMBNET;
+    } else if (chain == "mobickold") {
+        return ChainType::MOBICKOLD;
     } else {
         return std::nullopt;
     }

@@ -16,9 +16,10 @@ enum class ChainType {
     REGTEST,
     TESTNET4,
     BMBNET,
+    MOBICKOLD,
 };
 
-#define LIST_CHAIN_NAMES "main, test, testnet4, signet, regtest, bmbnet"
+#define LIST_CHAIN_NAMES "main, test, testnet4, signet, regtest, bmbnet, mobickold"
 
 std::string ChainTypeToString(ChainType chain);
 

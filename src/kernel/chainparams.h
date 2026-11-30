@@ -180,6 +180,8 @@ public:
     static std::unique_ptr<const CChainParams> TestNet4() { const TestNetOptions opts{}; return TestNet4(opts); }
     static std::unique_ptr<const CChainParams> BMB(const MainNetOptions& options);
     static std::unique_ptr<const CChainParams> BMB() { const MainNetOptions opts{}; return BMB(opts); }
+    static std::unique_ptr<const CChainParams> MobickOld(const MainNetOptions& options);
+    static std::unique_ptr<const CChainParams> MobickOld() { const MainNetOptions opts{}; return MobickOld(opts); }
 
 protected:
     CChainParams() = default;

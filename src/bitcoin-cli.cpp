@@ -440,6 +440,10 @@ private:
             return " regtest";
         case ChainType::MAIN:
             return "";
+        case ChainType::BMBNET:
+            return " bmbnet";
+        case ChainType::MOBICKOLD:
+            return " mobickold";
         }
         assert(false);
     }

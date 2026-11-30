@@ -241,6 +241,75 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 
 ---
 
+
+## Linux (구체인 / 레거시 BTCMobick 복사 체인)
+
+비트코인 메인넷 원장에서 갈라진 **레거시 BTCMobick(구체인)** 을 로컬에서 재구성하기 위한 체인 타입입니다.  
+익스플로러: [https://explorer.mobick.info:444](https://explorer.mobick.info:444) (btc-rpc-explorer, 멤풀 없음).
+
+뉴베드포드 공개망(`-bmbnet`)과는 별개입니다. 이 체인 타입은 로컬 복사·연구용이며, 시드가 비어 있어 공개 P2P에 자동 접속하지 않습니다.
+
+### 확인된 사실 (2026-12-01, explorer.mobick.info:444)
+
+- 제네시스 해시: `000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f` (비트코인 메인넷과 동일)
+- 제네시스 헤더: `nVersion=1`, merkle `4a5e1e4baab89f3a...`, `nTime=1231006505`, `nBits=0x1d00ffff`, `nNonce=2083236893`. 헤더 double-SHA256으로 위 해시를 직접 재계산해 일치함을 확인했습니다.
+- 높이 1 해시 `00000000839a8e6886ab5951d76f411475428afc90947ee320161bbf18eb6048` 도 비트코인 블록 1과 동일합니다.
+- 높이 556,759 해시 `0000000000000000000df0afc4e31685f7ee206bf210972163bcaf5800748bf5` 는 비트코인 10주년 블록과 동일합니다. 여기까지는 비트코인 원장을 공유합니다.
+- **높이 556,760** 이 첫 독자 블록입니다. 해시 `000000000031e5a024208c82271d3cd38be831d7655fe46173d4f48040e7900b`, `nBits=0x1d00ffff`(난이도 1로 리셋), 트랜잭션 1개. 비트코인 556,760과 다릅니다.
+- 익스플로러 tip (조회 시점): 높이 859,697, 해시 `0000000000000240cadf7b7617b1a253ebe0165e017d9b8b2ee39395775a859b`.
+- 주소 형식: 제네시스 출금 주소가 `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` 이므로 base58/bech32는 비트코인 메인넷과 같은 것으로 봅니다.
+
+공개 자료(백서·미디어)도 2019-01-03, 높이 556,759에서의 하드포크로 설명합니다. 일부 글은 556,760 이전 UTXO를 입력으로 쓰는 것을 금지한다고 합니다(코드로 검증하지는 못함).
+
+### 이 복사본에 배정한 값 (공식 값이 아님)
+
+원 BTCMobick 소스의 **매직바이트·P2P/RPC 포트는 공개 자료에서 확인하지 못했습니다.** 확인된 기존 체인과 겹치지 않게 로컬 값을 배정했습니다.
+
+| 항목 | 값 | 비고 |
+|------|-----|------|
+| 체인 이름 / 플래그 | `mobickold` / `-mobickold` | `-chain=mobickold` 와 동일 |
+| 데이터 디렉터리 하위 폴더 | `mobickold/` | 예: `/mnt/hdd/mobickold-data/mobickold/` (`-datadir` 사용 시) |
+| 매직바이트 `pchMessageStart` | `0xfb 0x4d 0x4b 0x4f` | 로컬 배정. 비트코인 `f9beb4d9`, bmbnet `1e0b1e0b` 등과 다름 |
+| P2P 포트 | `18538` | 로컬 배정. 메인 8333, bmbnet 8338, 테스트넷 18333 등과 다름 |
+| RPC 포트 | `18537` | P2P와 다르게 배정 (bmbnet 기본값처럼 충돌하지 않게) |
+| 제네시스 해시 | `000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f` | 확인됨 |
+| 시드 | 없음 (`vSeeds`/`vFixedSeeds` 비움) | 공개망에 잘못 붙지 않도록 |
+
+기존 포트와의 비교:
+
+| 체인 | P2P | RPC (기본) | 매직 |
+|------|-----|------------|------|
+| Bitcoin main | 8333 | 8332 | `f9beb4d9` |
+| testnet3 | 18333 | 18332 | (testnet magic) |
+| signet | 38333 | 38332 | (signet magic) |
+| testnet4 | 48333 | 48332 | `1c163f28` |
+| regtest | 18444 | 18443 | `fabfb5da` |
+| bmbnet | 8338 | 코드 기본 8338, conf에서 8337 권장 | `1e0b1e0b` |
+| **mobickold** | **18538** | **18537** | **`fb4d4b4f`** |
+
+원 네트워크가 8333 등 비트코인과 같은 포트를 쓴다면 같은 머신에서 비트코인 메인넷과 충돌하므로, 이 복사본은 의도적으로 다른 포트를 씁니다. 공식 매직/포트가 확인되면 코드를 맞출 수 있습니다.
+
+### 실행 예 (bmbnet 노드와 별도 datadir·포트)
+
+실행 중인 `-bmbnet` 노드(`/mnt/hdd/bmb-data`, RPC 8337)를 건드리지 마세요.
+
+```bash
+./build-mobickold/bin/bitcoind -mobickold -datadir=/mnt/hdd/mobickold-data -daemon
+./build-mobickold/bin/bitcoin-cli -mobickold -datadir=/mnt/hdd/mobickold-data getblockchaininfo
+./build-mobickold/bin/bitcoin-cli -mobickold -datadir=/mnt/hdd/mobickold-data getblockhash 0
+./build-mobickold/bin/bitcoin-cli -mobickold -datadir=/mnt/hdd/mobickold-data stop
+```
+
+### 미확인 · 동기화 시 주의
+
+- **공식 매직바이트, 공식 P2P/RPC 포트, nMinimumChainWork, 체크포인트**: 미확인.
+- **556,760 이후 난이도 조정 알고리즘**: 미확인. 포크 직후 `nBits`가 `0x1d00ffff`로 리셋된 것은 확인했습니다. 이 저장소의 `submitblock` 경로는 PoW 비트 검증을 우회하므로 로컬 주입은 가능할 수 있지만, 일반 P2P IBD는 `bad-diffbits`로 거절할 수 있습니다.
+- **Taproot 등 포크 이후 BIP 활성화 높이**: 미확인. 포크 이전 BIP(34/65/66/CSV/SegWit)는 공유 구간과 맞추기 위해 비트코인 메인넷 높이를 복사했습니다.
+- **556,760 이전 UTXO 사용 금지** 규칙은 구현하지 않았습니다. 역사적 블록에 그런 지출이 없다면 동기화에는 지장이 없을 수 있으나, 새 트랜잭션 정책은 원 네트워크와 다를 수 있습니다.
+- 구체인 블록 재구성 스크립트는 이 체인 파라미터 추가와는 별도 작업입니다.
+
+---
+
 ## 동기화 과정에서 해결한 이슈
 
 | 단계 | 문제 | 대응 |

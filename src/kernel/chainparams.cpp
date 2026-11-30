@@ -338,6 +338,110 @@ public:
     }
 };
 
+
+/**
+ * Legacy BTCMobick (구체인) copy chain.
+ *
+ * Explorer https://explorer.mobick.info:444 confirms:
+ *  - genesis hash is Bitcoin mainnet's
+ *    000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f
+ *  - blocks 0 through 556759 match Bitcoin (10th-anniversary block 556759)
+ *  - height 556760 is the first unique block (nBits reset to 0x1d00ffff)
+ *
+ * Official P2P magic / ports were not found in public sources, so this
+ * copy uses locally assigned values that do not collide with Bitcoin
+ * networks or bmbnet. vSeeds / vFixedSeeds are left empty so the node
+ * does not accidentally join a public P2P network.
+ *
+ * Post-fork difficulty algorithm, Taproot/later activations, and the
+ * reported pre-556760 UTXO spend freeze are unverified here; this
+ * chain type is a local reconstruction target, not a consensus-complete
+ * replica.
+ */
+class CMobickOldParams : public CChainParams {
+public:
+    CMobickOldParams(const MainNetOptions& opts) {
+        m_chain_type = ChainType::MOBICKOLD;
+        consensus.signet_blocks = false;
+        consensus.signet_challenge.clear();
+        consensus.nSubsidyHalvingInterval = 210000;
+        consensus.script_flag_exceptions.emplace( // BIP16 exception (Bitcoin, pre-fork)
+            uint256{"00000000000002dc756eebf4f49723ed8d30cc28a5f108eb94b1ba88ac4f9c22"}, SCRIPT_VERIFY_NONE);
+        consensus.script_flag_exceptions.emplace( // Taproot exception (Bitcoin; post-fork applicability unverified)
+            uint256{"0000000000000000000f14c35b2d841e986ab5441de8c585d5ffe55ea1e395ad"}, SCRIPT_VERIFY_P2SH | SCRIPT_VERIFY_WITNESS);
+        consensus.BIP34Height = 227931;
+        consensus.BIP34Hash = uint256{"000000000000024b89b42a942fe0d9fea3bb44ab7bd1b19115dd6a759c0808b8"};
+        consensus.BIP65Height = 388381;
+        consensus.BIP66Height = 363725;
+        consensus.CSVHeight = 419328;
+        consensus.SegwitHeight = 481824;
+        consensus.MinBIP9WarningHeight = 711648;
+        consensus.powLimit = uint256{"00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
+        consensus.nPowTargetTimespan = 14 * 24 * 60 * 60;
+        consensus.nPowTargetSpacing = 10 * 60;
+        consensus.fPowAllowMinDifficultyBlocks = false;
+        consensus.enforce_BIP94 = false;
+        consensus.fPowNoRetargeting = false;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].min_activation_height = 0;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].threshold = 1815;
+        consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].period = 2016;
+
+        ApplyDeploymentOptions(opts.dep_opts);
+
+        // Do not require Bitcoin's current chainwork; this copy is synced locally.
+        consensus.nMinimumChainWork = uint256{};
+        consensus.defaultAssumeValid = uint256{};
+
+        // Locally assigned magic (official BTCMobick pchMessageStart: unverified).
+        // Must not equal Bitcoin f9beb4d9 or bmbnet 1e0b1e0b.
+        pchMessageStart[0] = 0xfb;
+        pchMessageStart[1] = 0x4d; // 'M'
+        pchMessageStart[2] = 0x4b; // 'K'
+        pchMessageStart[3] = 0x4f; // 'O'
+        nDefaultPort = 18538; // P2P; RPC is 18537 in chainparamsbase
+        nPruneAfterHeight = 100000;
+        m_assumed_blockchain_size = 226; // explorer copy size mentioned ~226GB; approximate
+        m_assumed_chain_state_size = 0;
+
+        genesis = CreateGenesisBlock(1231006505, 2083236893, 0x1d00ffff, 1, 50 * COIN);
+        consensus.hashGenesisBlock = genesis.GetHash();
+        assert(consensus.hashGenesisBlock == uint256{"000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f"});
+        assert(genesis.hashMerkleRoot == uint256{"4a5e1e4baab89f3a32518a88c31bc87f618f76673e2cc77ab2127b7afdeda33b"});
+
+        vFixedSeeds.clear();
+        vSeeds.clear();
+
+        // Address formats match Bitcoin (explorer genesis payout is 1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa).
+        base58Prefixes[PUBKEY_ADDRESS] = std::vector<unsigned char>(1,0);
+        base58Prefixes[SCRIPT_ADDRESS] = std::vector<unsigned char>(1,5);
+        base58Prefixes[SECRET_KEY] =     std::vector<unsigned char>(1,128);
+        base58Prefixes[EXT_PUBLIC_KEY] = {0x04, 0x88, 0xB2, 0x1E};
+        base58Prefixes[EXT_SECRET_KEY] = {0x04, 0x88, 0xAD, 0xE4};
+
+        bech32_hrp = "bc";
+        silent_payments_hrp = "sp";
+
+        fDefaultConsistencyChecks = false;
+        m_is_mockable_chain = false;
+
+        m_assumeutxo_data = {};
+
+        chainTxData = ChainTxData{
+            .nTime = 0,
+            .tx_count = 0,
+            .dTxRate = 0.0,
+        };
+
+        m_headers_sync_params = HeadersSyncParams{
+            .commitment_period = 649,
+            .redownload_buffer_size = 15400,
+        };
+    }
+};
+
 /**
  * Testnet (v3): public test network which is reset from time to time.
  */
@@ -809,6 +913,11 @@ std::unique_ptr<const CChainParams> CChainParams::BMB(const MainNetOptions& opti
     return std::make_unique<const CBMBParams>(options);
 }
 
+std::unique_ptr<const CChainParams> CChainParams::MobickOld(const MainNetOptions& options)
+{
+    return std::make_unique<const CMobickOldParams>(options);
+}
+
 std::unique_ptr<const CChainParams> CChainParams::TestNet(const TestNetOptions& options)
 {
     return std::make_unique<const CTestNetParams>(options);
@@ -834,6 +943,7 @@ std::optional<ChainType> GetNetworkForMagic(const MessageStartChars& message)
 {
     const auto mainnet_msg = CChainParams::Main()->MessageStart();
     const auto bmb_msg = CChainParams::BMB()->MessageStart();
+    const auto mobickold_msg = CChainParams::MobickOld()->MessageStart();
     const auto testnet_msg = CChainParams::TestNet()->MessageStart();
     const auto testnet4_msg = CChainParams::TestNet4()->MessageStart();
     const auto regtest_msg = CChainParams::RegTest()->MessageStart();
@@ -843,6 +953,8 @@ std::optional<ChainType> GetNetworkForMagic(const MessageStartChars& message)
         return ChainType::MAIN;
     } else if (std::ranges::equal(message, bmb_msg)) {
         return ChainType::BMBNET;
+    } else if (std::ranges::equal(message, mobickold_msg)) {
+        return ChainType::MOBICKOLD;
     } else if (std::ranges::equal(message, testnet_msg)) {
         return ChainType::TESTNET;
     } else if (std::ranges::equal(message, testnet4_msg)) {

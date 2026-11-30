@@ -163,6 +163,11 @@ std::unique_ptr<const CChainParams> CreateChainParams(const ArgsManager& args, c
         ReadMainNetArgs(args, opts);
         return CChainParams::BMB(opts);
     }
+    case ChainType::MOBICKOLD: {
+        auto opts = CChainParams::MainNetOptions{};
+        ReadMainNetArgs(args, opts);
+        return CChainParams::MobickOld(opts);
+    }
     }
     assert(false);
 }
