@@ -258,6 +258,7 @@ public:
         consensus.fPowAllowMinDifficultyBlocks = false;
         consensus.enforce_BIP94 = false;
         consensus.fPowNoRetargeting = false;
+        consensus.fBmbASERT = true;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
@@ -358,10 +359,10 @@ public:
  * chain type is a local reconstruction target, not a consensus-complete
  * replica.
  */
-class CMobickOldParams : public CChainParams {
+class CGncNetParams : public CChainParams {
 public:
-    CMobickOldParams(const MainNetOptions& opts) {
-        m_chain_type = ChainType::MOBICKOLD;
+    CGncNetParams(const MainNetOptions& opts) {
+        m_chain_type = ChainType::GNCNET;
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
         consensus.nSubsidyHalvingInterval = 210000;
@@ -913,9 +914,9 @@ std::unique_ptr<const CChainParams> CChainParams::BMB(const MainNetOptions& opti
     return std::make_unique<const CBMBParams>(options);
 }
 
-std::unique_ptr<const CChainParams> CChainParams::MobickOld(const MainNetOptions& options)
+std::unique_ptr<const CChainParams> CChainParams::GncNet(const MainNetOptions& options)
 {
-    return std::make_unique<const CMobickOldParams>(options);
+    return std::make_unique<const CGncNetParams>(options);
 }
 
 std::unique_ptr<const CChainParams> CChainParams::TestNet(const TestNetOptions& options)
@@ -943,7 +944,7 @@ std::optional<ChainType> GetNetworkForMagic(const MessageStartChars& message)
 {
     const auto mainnet_msg = CChainParams::Main()->MessageStart();
     const auto bmb_msg = CChainParams::BMB()->MessageStart();
-    const auto mobickold_msg = CChainParams::MobickOld()->MessageStart();
+    const auto gncnet_msg = CChainParams::GncNet()->MessageStart();
     const auto testnet_msg = CChainParams::TestNet()->MessageStart();
     const auto testnet4_msg = CChainParams::TestNet4()->MessageStart();
     const auto regtest_msg = CChainParams::RegTest()->MessageStart();
@@ -953,8 +954,8 @@ std::optional<ChainType> GetNetworkForMagic(const MessageStartChars& message)
         return ChainType::MAIN;
     } else if (std::ranges::equal(message, bmb_msg)) {
         return ChainType::BMBNET;
-    } else if (std::ranges::equal(message, mobickold_msg)) {
-        return ChainType::MOBICKOLD;
+    } else if (std::ranges::equal(message, gncnet_msg)) {
+        return ChainType::GNCNET;
     } else if (std::ranges::equal(message, testnet_msg)) {
         return ChainType::TESTNET;
     } else if (std::ranges::equal(message, testnet4_msg)) {

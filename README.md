@@ -267,8 +267,8 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 
 | 항목 | 값 | 비고 |
 |------|-----|------|
-| 체인 이름 / 플래그 | `mobickold` / `-mobickold` | `-chain=mobickold` 와 동일 |
-| 데이터 디렉터리 하위 폴더 | `mobickold/` | 예: `/mnt/hdd/mobickold-data/mobickold/` (`-datadir` 사용 시) |
+| 체인 이름 / 플래그 | `gncnet` / `-gncnet` | `-chain=gncnet` 와 동일 |
+| 데이터 디렉터리 하위 폴더 | `gncnet/` | 예: `/mnt/hdd/gncnet-data/gncnet/` (`-datadir` 사용 시) |
 | 매직바이트 `pchMessageStart` | `0xfb 0x4d 0x4b 0x4f` | 로컬 배정. 비트코인 `f9beb4d9`, bmbnet `1e0b1e0b` 등과 다름 |
 | P2P 포트 | `18538` | 로컬 배정. 메인 8333, bmbnet 8338, 테스트넷 18333 등과 다름 |
 | RPC 포트 | `18537` | P2P와 다르게 배정 (bmbnet 기본값처럼 충돌하지 않게) |
@@ -285,7 +285,7 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 | testnet4 | 48333 | 48332 | `1c163f28` |
 | regtest | 18444 | 18443 | `fabfb5da` |
 | bmbnet | 8338 | 코드 기본 8338, conf에서 8337 권장 | `1e0b1e0b` |
-| **mobickold** | **18538** | **18537** | **`fb4d4b4f`** |
+| **gncnet** | **18538** | **18537** | **`fb4d4b4f`** |
 
 원 네트워크가 8333 등 비트코인과 같은 포트를 쓴다면 같은 머신에서 비트코인 메인넷과 충돌하므로, 이 복사본은 의도적으로 다른 포트를 씁니다. 공식 매직/포트가 확인되면 코드를 맞출 수 있습니다.
 
@@ -294,19 +294,27 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 실행 중인 `-bmbnet` 노드(`/mnt/hdd/bmb-data`, RPC 8337)를 건드리지 마세요.
 
 ```bash
-./build-mobickold/bin/bitcoind -mobickold -datadir=/mnt/hdd/mobickold-data -daemon
-./build-mobickold/bin/bitcoin-cli -mobickold -datadir=/mnt/hdd/mobickold-data getblockchaininfo
-./build-mobickold/bin/bitcoin-cli -mobickold -datadir=/mnt/hdd/mobickold-data getblockhash 0
-./build-mobickold/bin/bitcoin-cli -mobickold -datadir=/mnt/hdd/mobickold-data stop
+./build-gncnet/bin/bitcoind -gncnet -datadir=/mnt/hdd/gncnet-data -daemon
+./build-gncnet/bin/bitcoin-cli -gncnet -datadir=/mnt/hdd/gncnet-data getblockchaininfo
+./build-gncnet/bin/bitcoin-cli -gncnet -datadir=/mnt/hdd/gncnet-data getblockhash 0
+./build-gncnet/bin/bitcoin-cli -gncnet -datadir=/mnt/hdd/gncnet-data stop
 ```
+
+### 난이도 검증 (bmbnet과 같은 방식)
+
+이 저장소에서 bmbnet 로컬 동기화는 `submitblock`이 `ProcessNewBlock(..., check_pow=false)`를 호출해, 헤더의 `nBits`가 `GetNextWorkRequired`와 같은지(`bad-diffbits`)와 블록 해시가 그 난이도 목표를 만족하는지를 검사하지 않습니다. 이 경로는 체인 종류와 무관하게 동작하므로 **gncnet도 같은 `submitblock`으로 0번 블록부터 쌓을 때 난이도 검증이 제외됩니다.**
+
+추가로, `GetNextWorkRequired`의 높이 52,501 이후 BMB ASERT 계산은 합의 플래그 `fBmbASERT`가 켜진 체인(현재는 bmbnet만)에만 적용됩니다. gncnet은 이 플래그가 꺼져 있어, 포크 이전 공유 구간에서는 비트코인 난이도 규칙을 계산합니다. 556,760의 난이도 리셋은 비트코인 DAA와 맞지 않으므로, **P2P로 받는 경로(`check_pow=true`)에서는 여전히 `bad-diffbits`가 날 수 있습니다.** 로컬 복사는 bmbnet과 같이 `submitblock`을 쓰면 됩니다.
 
 ### 미확인 · 동기화 시 주의
 
-- **공식 매직바이트, 공식 P2P/RPC 포트, nMinimumChainWork, 체크포인트**: 미확인.
-- **556,760 이후 난이도 조정 알고리즘**: 미확인. 포크 직후 `nBits`가 `0x1d00ffff`로 리셋된 것은 확인했습니다. 이 저장소의 `submitblock` 경로는 PoW 비트 검증을 우회하므로 로컬 주입은 가능할 수 있지만, 일반 P2P IBD는 `bad-diffbits`로 거절할 수 있습니다.
+- **공식 매직바이트, 공식 P2P/RPC 포트**: 미확인. 공개되어 있지 않다는 판단에 따라 위 임의값(`fb4d4b4f`, 18538/18537)을 유지합니다.
+- **nMinimumChainWork, 체크포인트**: 미확인(비워 둠).
+- **556,760 이후 난이도 조정 알고리즘**: 미확인. 포크 직후 `nBits`가 `0x1d00ffff`로 리셋된 것만 확인했습니다.
 - **Taproot 등 포크 이후 BIP 활성화 높이**: 미확인. 포크 이전 BIP(34/65/66/CSV/SegWit)는 공유 구간과 맞추기 위해 비트코인 메인넷 높이를 복사했습니다.
 - **556,760 이전 UTXO 사용 금지** 규칙은 구현하지 않았습니다. 역사적 블록에 그런 지출이 없다면 동기화에는 지장이 없을 수 있으나, 새 트랜잭션 정책은 원 네트워크와 다를 수 있습니다.
-- 구체인 블록 재구성 스크립트는 이 체인 파라미터 추가와는 별도 작업입니다.
+- 타임스탬프·블록 크기/가중치·서명 해시 등 난이도 이외의 포크 이후 합의 차이도 공식 소스가 없어 미확인입니다.
+- 구체인 전체 블록 재구성 스크립트는 별도 작업입니다.
 
 ---
 

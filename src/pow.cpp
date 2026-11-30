@@ -150,8 +150,9 @@ unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHead
     assert(pindexLast != nullptr);
     unsigned int nProofOfWorkLimit = UintToArith256(params.powLimit).GetCompact();
 
-    // BMB: 52,501 블록 이후에는 ASERT 방식으로 매 블록마다 난이도를 재계산한다.
-    if (pindexLast->nHeight + 1 >= 52501) {
+    // BMBNET only: 52,501 블록 이후에는 ASERT 방식으로 매 블록마다 난이도를 재계산한다.
+    // Must not apply to other chains (Bitcoin-shared prefixes such as gncnet).
+    if (params.fBmbASERT && pindexLast->nHeight + 1 >= 52501) {
         return GetNextBmbASERTWorkRequired(pindexLast, params);
     }
 

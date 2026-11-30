@@ -121,6 +121,8 @@ struct Params {
       */
     bool enforce_BIP94;
     bool fPowNoRetargeting;
+    /** BMBNET only: use ASERT difficulty after height 52501. Default false so other chains keep Bitcoin DAA. */
+    bool fBmbASERT{false};
     int64_t nPowTargetSpacing;
     int64_t nPowTargetTimespan;
     std::chrono::seconds PowTargetSpacing() const

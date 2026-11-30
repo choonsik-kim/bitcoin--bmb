@@ -159,7 +159,7 @@ std::list<SectionInfo> ArgsManager::GetUnrecognizedSections() const
         ChainTypeToString(ChainType::TESTNET4),
         ChainTypeToString(ChainType::MAIN),
         ChainTypeToString(ChainType::BMBNET),
-        ChainTypeToString(ChainType::MOBICKOLD),
+        ChainTypeToString(ChainType::GNCNET),
     };
 
     LOCK(cs_args);
@@ -922,11 +922,11 @@ std::variant<ChainType, std::string> ArgsManager::GetChainArg() const
     const bool fTestNet = get_net("-testnet");
     const bool fTestNet4 = get_net("-testnet4");
     const bool fBmbNet = get_net("-bmbnet");
-    const bool fMobickOld = get_net("-mobickold");
+    const bool fGncNet = get_net("-gncnet");
     const auto chain_arg = GetArg("-chain");
 
-    if ((int)chain_arg.has_value() + (int)fRegTest + (int)fSigNet + (int)fTestNet + (int)fTestNet4 + (int)fBmbNet + (int)fMobickOld > 1) {
-        throw std::runtime_error("Invalid combination of -regtest, -signet, -testnet, -testnet4, -bmbnet, -mobickold and -chain. Can use at most one.");
+    if ((int)chain_arg.has_value() + (int)fRegTest + (int)fSigNet + (int)fTestNet + (int)fTestNet4 + (int)fBmbNet + (int)fGncNet > 1) {
+        throw std::runtime_error("Invalid combination of -regtest, -signet, -testnet, -testnet4, -bmbnet, -gncnet and -chain. Can use at most one.");
     }
     if (chain_arg) {
         if (auto parsed = ChainTypeFromString(*chain_arg)) return *parsed;
@@ -938,7 +938,7 @@ std::variant<ChainType, std::string> ArgsManager::GetChainArg() const
     if (fTestNet) return ChainType::TESTNET;
     if (fTestNet4) return ChainType::TESTNET4;
     if (fBmbNet) return ChainType::BMBNET;
-    if (fMobickOld) return ChainType::MOBICKOLD;
+    if (fGncNet) return ChainType::GNCNET;
     return ChainType::MAIN;
 }
 

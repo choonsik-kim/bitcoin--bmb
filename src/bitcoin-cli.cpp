@@ -442,8 +442,8 @@ private:
             return "";
         case ChainType::BMBNET:
             return " bmbnet";
-        case ChainType::MOBICKOLD:
-            return " mobickold";
+        case ChainType::GNCNET:
+            return " gncnet";
         }
         assert(false);
     }
