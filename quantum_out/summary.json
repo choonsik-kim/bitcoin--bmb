@@ -1,0 +1,41 @@
+{
+ "base_hash": "0000000000000107603d94f8477cf829de0249e460ffa6fff67152c8f99d49e5",
+ "coins": 469966,
+ "scan_end_height": 68000,
+ "total_bmb": 19900000.0,
+ "exposed_total_utxos": 22504,
+ "exposed_total_bmb": 200960.07076033,
+ "exposed_pct_of_supply": 1.0098,
+ "by_category": {
+  "P2PKH_reused": {
+   "utxos": 10056,
+   "addresses": 2056,
+   "bmb": 173350.25900381
+  },
+  "P2SH-P2WPKH_reused": {
+   "utxos": 9112,
+   "addresses": 862,
+   "bmb": 24507.48018117
+  },
+  "P2SH_script": {
+   "utxos": 9,
+   "addresses": 9,
+   "bmb": 31.15607485
+  },
+  "P2TR": {
+   "utxos": 593,
+   "addresses": 316,
+   "bmb": 70.70020916
+  },
+  "P2WPKH_reused": {
+   "utxos": 2733,
+   "addresses": 583,
+   "bmb": 3000.47519134
+  },
+  "P2WSH_script": {
+   "utxos": 1,
+   "addresses": 1,
+   "bmb": 0.0001
+  }
+ }
+}
