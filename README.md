@@ -27,10 +27,11 @@ Bitcoin Core를 포크하여 **BMB(BTCMobick) 공개 네트워크**를 로컬에
 | 주소 / 서명 | 비트코인 메인넷과 동일 (P2PKH ver=0, P2SH ver=5, HRP `bc`) |
 | 제네시스 해시 | `000000002f614682...` (공개 네트워크와 일치) |
 
-데이터 디렉터리 예 (Windows):
+데이터 디렉터리 예:
 
 ```text
-%APPDATA%\Bitcoin\bmbnet\
+Windows: %APPDATA%\Bitcoin\bmbnet\
+Linux:   ~/.bitcoin/bmbnet/
 ```
 
 ---
@@ -114,6 +115,132 @@ python sync_bmb_blocks.py --bitcoin-cli .\build\bin\Debug\bitcoin-cli.exe --star
 
 ---
 
+## Linux (Ubuntu) 빌드 및 동기화
+
+Ubuntu 26.04에서 확인한 절차입니다. Windows 예시의 `build\bin\Debug\*.exe`와 달리, Linux 실행 파일은 `build/bin/`에 생성됩니다.
+
+### 의존성
+
+```bash
+sudo apt install cmake pkgconf libevent-dev libboost-dev libsqlite3-dev
+```
+
+기본 CMake는 `ENABLE_IPC=ON`이라 Cap'n Proto가 필요합니다. IPC(멀티프로세스)를 쓰려면 `sudo apt install capnproto libcapnp-dev`를 추가하세요. IPC가 필요 없으면 구성 시 `-DENABLE_IPC=OFF`로 끌 수 있습니다. 이 환경의 성공 빌드는 Cap'n Proto를 설치한 뒤 기본값(`ENABLE_IPC=ON`)으로 진행했습니다.
+
+### 빌드
+
+```bash
+cmake -B build
+# IPC를 쓰지 않을 때: cmake -B build -DENABLE_IPC=OFF
+cmake --build build -j8
+```
+
+실행 파일: `build/bin/bitcoind`, `build/bin/bitcoin-cli`
+
+### 데이터 디렉터리
+
+기본 경로는 `~/.bitcoin`이고, bmbnet은 그 아래 `bmbnet/` 하위 폴더를 사용합니다. `-datadir` 없이 실행하는 체인들은 이 기본 경로를 공유합니다.
+
+데이터를 다른 디스크에 두려면 심볼릭 링크가 단순합니다. `sync_bmb_blocks.py`는 `bitcoin-cli`에 `-datadir`를 넘기지 않으므로, 링크를 쓰면 스크립트를 고치지 않아도 됩니다.
+
+```bash
+# 예: HDD에 데이터를 두고 기본 경로로 연결
+mkdir -p /mnt/hdd/bmb-data
+ln -s /mnt/hdd/bmb-data ~/.bitcoin
+```
+
+`bitcoind -bmbnet -datadir=/mnt/hdd/bmb-data`를 쓸 수도 있습니다. 이 경우 `bitcoin-cli`에도 같은 `-datadir`가 필요합니다.
+
+### 노드 실행
+
+bmbnet은 P2P 포트와 RPC 포트가 모두 8338입니다. `-bmbnet`만으로 띄우면 RPC가 8338을 먼저 바인딩한 뒤, P2P가 같은 포트에 실패하며 종료됩니다.
+
+로그 예:
+
+```text
+Binding RPC on address 127.0.0.1 port 8338
+[error] Unable to bind to [::]:8338 on this computer. Bitcoin Core is probably already running.
+[error] Unable to bind to 0.0.0.0:8338 on this computer. Bitcoin Core is probably already running.
+[error] Failed to listen on any port. Use -listen=0 if you want this.
+```
+
+다른 노드가 떠 있어서가 아니라, 같은 프로세스의 RPC·P2P 포트가 겹친 결과입니다. `submitblock`으로만 동기화할 때는 P2P 수신이 필요 없으므로 `-listen=0`을 사용합니다.
+
+```bash
+./build/bin/bitcoind -bmbnet -daemon -listen=0
+./build/bin/bitcoin-cli -bmbnet getblockchaininfo
+```
+
+### 동기화 스크립트
+
+Ubuntu는 시스템 Python에 `pip` 설치를 막는 경우가 많습니다. 가상환경을 사용하세요.
+
+```bash
+python3 -m venv ~/ds
+source ~/ds/bin/activate
+pip install aiohttp
+```
+
+`sync_bmb_blocks_cache.sqlite`는 노드 데이터 폴더가 아니라, 블록 hex를 담은 SQLite 캐시입니다. 다른 컴퓨터에서 이미 받아 둔 파일을 복사해 재사용할 수 있습니다. 다만 캐시만으로는 노드의 chainstate가 채워지지 않습니다.
+
+시작 높이 (`--start-height` 생략 시):
+
+1. 로컬 노드 `getblockcount` + 1
+2. 노드 조회 실패 시 캐시 DB 최대 높이 + 1
+3. 둘 다 없으면 1부터
+
+새 노드(높이 0)에서는 캐시가 가득 있어도 **1부터** 시작합니다. 캐시 끝 높이부터 건너뛰면 부모 블록이 없어 `submitblock`이 실패합니다.
+
+`--cache-db`의 기본값은 현재 작업 디렉터리의 `sync_bmb_blocks_cache.sqlite`이므로, 경로를 명시하는 것을 권장합니다.
+
+```bash
+~/ds/bin/python sync_bmb_blocks.py \
+  --bitcoin-cli ./build/bin/bitcoin-cli \
+  --cache-db /mnt/hdd/bmb-data/sync_bmb_blocks_cache.sqlite \
+  --concurrency 5
+```
+
+백그라운드 실행 예:
+
+```bash
+# systemd --user (로그아웃하면 내려갈 수 있음)
+systemd-run --user --unit=bmb-sync \
+  --property=StandardOutput=append:/mnt/hdd/bmb-data/sync.log \
+  --property=StandardError=append:/mnt/hdd/bmb-data/sync.log \
+  ~/ds/bin/python /path/to/bitcoin--bmb/sync_bmb_blocks.py \
+    --bitcoin-cli /path/to/bitcoin--bmb/build/bin/bitcoin-cli \
+    --cache-db /mnt/hdd/bmb-data/sync_bmb_blocks_cache.sqlite \
+    --concurrency 5
+
+# 또는
+nohup ~/ds/bin/python sync_bmb_blocks.py \
+  --bitcoin-cli ./build/bin/bitcoin-cli \
+  --cache-db /mnt/hdd/bmb-data/sync_bmb_blocks_cache.sqlite \
+  --concurrency 5 >> /mnt/hdd/bmb-data/sync.log 2>&1 &
+```
+
+진행 확인 / 중지:
+
+```bash
+tail -f /mnt/hdd/bmb-data/sync.log
+./build/bin/bitcoin-cli -bmbnet getblockcount
+systemctl --user status bmb-sync   # systemd로 띄운 경우
+systemctl --user stop bmb-sync
+./build/bin/bitcoin-cli -bmbnet stop
+```
+
+Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,334, 1,646–5,000 구간에 553개 공백은 API로 보완)를 사용해 높이 68,706까지 일괄 동기화를 완료했습니다. 체인 데이터 약 395MB, `initialblockdownload: false`. tip은 그 이후 더 늘어날 수 있습니다.
+
+### Windows와 Linux 경로 차이
+
+| 항목 | Windows | Linux |
+|------|---------|-------|
+| 바이너리 | `.\build\bin\Debug\bitcoind.exe` (또는 Release) | `./build/bin/bitcoind` |
+| 기본 데이터 디렉터리 | `%APPDATA%\Bitcoin\bmbnet\` | `~/.bitcoin/bmbnet/` |
+| 스크립트 | `python sync_bmb_blocks.py --bitcoin-cli .\build\bin\Debug\bitcoin-cli.exe` | venv의 `python`, `--bitcoin-cli ./build/bin/bitcoin-cli` |
+
+---
+
 ## 동기화 과정에서 해결한 이슈
 
 | 단계 | 문제 | 대응 |
@@ -169,8 +296,8 @@ python quantum_scan.py `
 
 | 항목 | 내용 |
 |------|------|
-| 동기화 | 수만 블록대까지 진행 (예: 68k+), IBD 완료 이력 있음 |
-| 데이터 크기 | 수백 MB 규모 (체인·캐시 포함) |
+| 동기화 | Ubuntu에서 높이 68,706까지 일괄 동기화 완료, IBD 종료 확인 (2026-12-01). tip은 시점에 따라 달라짐 |
+| 데이터 크기 | 체인 약 395MB, 캐시 SQLite는 별도 수백 MB |
 | PoW | submit 경로 우회 중 – 정식 ASERT 등 미구현 |
 | 지갑 연결 | Electrum/BlueWallet 등은 BMB용 Electrs 등 별도 서버 필요 |
 
