@@ -153,23 +153,23 @@ ln -s /mnt/hdd/bmb-data ~/.bitcoin
 
 ### 노드 실행
 
-bmbnet은 P2P 포트와 RPC 포트가 모두 8338입니다. `-bmbnet`만으로 띄우면 RPC가 8338을 먼저 바인딩한 뒤, P2P가 같은 포트에 실패하며 종료됩니다.
+이 포크의 기본값에서는 bmbnet P2P 포트와 RPC 포트가 모두 8338입니다. 그대로 띄우면 RPC가 8338을 먼저 잡고, P2P가 같은 포트에 실패하며 종료됩니다. **P2P 8338은 온체인 기본 포트이므로 그대로 두고**, 데이터 디렉터리의 `bitcoin.conf`에서 RPC만 8337로 바꿉니다. (`~/.bitcoin` 심볼릭 링크를 쓴 경우 실제 파일은 예를 들어 `/mnt/hdd/bmb-data/bitcoin.conf`입니다.)
 
-로그 예:
-
-```text
-Binding RPC on address 127.0.0.1 port 8338
-[error] Unable to bind to [::]:8338 on this computer. Bitcoin Core is probably already running.
-[error] Unable to bind to 0.0.0.0:8338 on this computer. Bitcoin Core is probably already running.
-[error] Failed to listen on any port. Use -listen=0 if you want this.
+```conf
+[bmbnet]
+rpcport=8337
 ```
 
-다른 노드가 떠 있어서가 아니라, 같은 프로세스의 RPC·P2P 포트가 겹친 결과입니다. `submitblock`으로만 동기화할 때는 P2P 수신이 필요 없으므로 `-listen=0`을 사용합니다.
+`bitcoin-cli -bmbnet`과 `sync_bmb_blocks.py`는 포트를 하드코딩하지 않고 같은 conf를 읽으므로 추가 인자가 필요 없습니다. `-listen=0`은 더 이상 필요 없습니다.
 
 ```bash
-./build/bin/bitcoind -bmbnet -daemon -listen=0
+./build/bin/bitcoind -bmbnet -daemon
 ./build/bin/bitcoin-cli -bmbnet getblockchaininfo
 ```
+
+기대한 리스닝 상태: P2P는 `0.0.0.0:8338`(및 `[::]:8338`), RPC는 `127.0.0.1:8337`과 `[::1]:8337`. (온이온 기본 바인딩으로 `127.0.0.1:8339`가 열릴 수 있습니다.)
+
+`quantum_scan.py`를 `--rpc-url`로 실행할 때는 이 conf를 쓰는 환경에서 `http://127.0.0.1:8337/`를 사용하세요. 기본값 8338로 두면 연결되지 않습니다.
 
 ### 동기화 스크립트
 
