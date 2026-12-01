@@ -28,6 +28,7 @@ add_executable(test_bitcoin
   blockpolicyestimator_tests.cpp
   bloom_tests.cpp
   bmb_isolation_tests.cpp
+  bmb_submitblock_pow_tests.cpp
   bswap_tests.cpp
   btcsignals_tests.cpp
   caches_tests.cpp

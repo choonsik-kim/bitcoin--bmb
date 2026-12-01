@@ -974,6 +974,8 @@ private:
      * Caller must set min_pow_checked=true in order to add a new header to the
      * block index (permanent memory storage), indicating that the header is
      * known to be part of a sufficiently high-work chain (anti-dos check).
+     * check_pow: if false, skip only the nBits/DAA check in ContextualCheckBlockHeader
+     * (bad-diffbits). Hash PoW (CheckBlockHeader/CheckProofOfWork) is always checked.
      */
     bool AcceptBlockHeader(
         const CBlockHeader& block,
@@ -1271,6 +1273,9 @@ public:
      *                               block header is already present in block
      *                               index then this parameter has no effect)
      * @param[out]  new_block A boolean which is set to indicate if the block was first received via this call
+     * @param[in]   check_pow If false, skip only the nBits/DAA check in
+     *                        ContextualCheckBlockHeader (bad-diffbits). Hash PoW
+     *                        (CheckProofOfWork) is always checked.
      * @returns     If the block was processed, independently of block validity
      */
     bool ProcessNewBlock(const std::shared_ptr<const CBlock>& block, bool force_processing, bool min_pow_checked, bool* new_block, bool check_pow = true) LOCKS_EXCLUDED(cs_main);
@@ -1306,6 +1311,10 @@ public:
      * @param[out]  fNewBlock   Optional return parameter to indicate if the
      *                          block is new to our storage.
      *
+     * @param[in]   check_pow      If false, skip only the nBits/DAA check in
+     *                             ContextualCheckBlockHeader (bad-diffbits).
+     *                             Hash PoW is always checked. NewPoWValidBlock is
+     *                             not signaled when this is false.
      * @returns   False if the block or header is invalid, or if saving to disk fails (likely a fatal error); true otherwise.
      */
     bool AcceptBlock(const std::shared_ptr<const CBlock>& pblock, BlockValidationState& state, CBlockIndex** ppindex, bool fRequested, const FlatFilePos* dbp, bool* fNewBlock, bool min_pow_checked, bool check_pow = true) EXCLUSIVE_LOCKS_REQUIRED(cs_main);

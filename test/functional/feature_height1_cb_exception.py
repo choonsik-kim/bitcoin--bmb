@@ -10,38 +10,23 @@ C2: main, testnet3, testnet4, signet, regtest, height 1, coinbase > that
 This file locks the regtest case (runnable without a custom chain; §14 says
 functional may stay on regtest, same 50 BTC cap). testnet4 flag and height-1
 amount are in src/test/bmb_isolation_tests.cpp (c2_testnet4_height1_subsidy_is_50).
-Current feat exempts height 1 on every chain, so this test is expected to
-FAIL until U4.
+
+Not a PoW-skip test. The height-1 block is mined to regtest's required
+nBits (create_block default 0x207fffff), not 0x1d00ffff — claiming
+difficulty 1 here would be nBits ≠ DAA and would hit bad-diffbits first.
 
 C1 (bmbnet pass) and C3 (gncnet reject) / C4 (bmbnet height 2) are in the
-companion files for those chains.
+companion files for those chains. No getblock/getblockheader/getdifficulty.
 """
 
-from test_framework.blocktools import create_block, create_coinbase
+from bmb_powutil import assert_reject_reason, genesis_prev, set_coinbase_value
+from test_framework.blocktools import REGTEST_N_BITS, create_block, create_coinbase
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 
 # 50 BTC + 1 sat — strictly above the height-1 subsidy on main/gnc-shared and
 # also on upstream regtest (first halving is at 150, so height 1 is still 50).
 OVERSIZE_SAT = 50 * 100_000_000 + 1
-
-
-def submit_height1_with_value(node, value_sat):
-    tip_hash = node.getbestblockhash()
-    tip = node.getblock(tip_hash)
-    assert_equal(tip["height"], 0)
-    coinbase = create_coinbase(1)
-    # Standard create_coinbase uses a single spendable output (index 1 may be
-    # the value-bearing vout; rewrite every output value so the sum is exact).
-    # Keep one value-bearing output to avoid zero-sum residuals.
-    for txout in coinbase.vout:
-        txout.nValue = 0
-    coinbase.vout[-1].nValue = value_sat
-    # CTransaction has no rehash(); txid is a serialize-backed property.
-    # create_block sets hashMerkleRoot from this modified coinbase. ntime is keyword-only.
-    block = create_block(int(tip_hash, 16), coinbase, ntime=tip["time"] + 1)
-    block.solve()
-    return node.submitblock(block.serialize().hex()), tip_hash
 
 
 class Height1CbExceptionRegtestTest(BitcoinTestFramework):
@@ -51,15 +36,22 @@ class Height1CbExceptionRegtestTest(BitcoinTestFramework):
 
     def run_test(self):
         node = self.nodes[0]
-        assert_equal(node.getblockcount(), 0)
-        result, genesis = submit_height1_with_value(node, OVERSIZE_SAT)
-        # C2: must be rejected as a coinbase-amount failure, tip stays genesis.
-        # Exact RPC string is not in the spec; prefer a reject reason that
-        # identifies bad-cb-amount when the string is present.
-        assert result is not None, 'submitblock accepted a block that must be rejected, result=%r' % (result,)
+        prev = genesis_prev(node)
+        assert_equal(prev["count"], 0)
+
+        coinbase = set_coinbase_value(create_coinbase(1), OVERSIZE_SAT)
+        # Default nBits is REGTEST_N_BITS (required on this chain). Mine so the
+        # reject reason is the coinbase amount, not high-hash or bad-diffbits.
+        block = create_block(prev["hash_int"], coinbase, ntime=prev["ntime"])
+        assert_equal(block.nBits, REGTEST_N_BITS)
+        block.solve()
+
+        result = node.submitblock(block.serialize().hex())
         if isinstance(result, str):
-            assert "bad-cb-amount" in result, result
-        assert_equal(node.getbestblockhash(), genesis)
+            assert "high-hash" not in result, "C2: mined regtest bits rejected as high-hash: %r" % (result,)
+            assert "bad-diffbits" not in result, "C2: mined regtest bits rejected as bad-diffbits: %r" % (result,)
+        assert_reject_reason(result, "bad-cb-amount", context="C2")
+        assert_equal(node.getbestblockhash(), prev["hash_hex"])
         assert_equal(node.getblockcount(), 0)
 
 

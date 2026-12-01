@@ -333,6 +333,7 @@ BASE_SCRIPTS = [
     'feature_height1_cb_exception_gncnet.py',
     'feature_prefork_utxo_spend_default.py',
     'feature_submitblock_pow_guard.py',
+    'feature_submitblock_pow_guard_bmbnet.py',
     'feature_submitblock_pow_guard_gncnet.py',
     'feature_bind_port_externalip.py',
     'wallet_create_tx.py',

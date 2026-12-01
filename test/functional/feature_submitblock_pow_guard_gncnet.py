@@ -1,20 +1,22 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 BMB U0 tests. When copied into bitcoin--bmb, replace this
 # header with the tree's usual license notice.
-"""gncnet submitblock uses check_pow=false (acceptance E2, provisional).
+"""gncnet submitblock still rejects high-hash (acceptance E2b).
 
 Apply as: test/functional/feature_submitblock_pow_guard_gncnet.py
 
-Requires the functional framework to accept chain name "gncnet" (confirm).
-A height-1 block with wrong nBits/PoW must not be rejected for PoW (the skip
-path). Other validity failures are not a substitute for this assertion.
+§15 (A): fAllowSubmitBlockSkipPoW on gncnet skips bad-diffbits only.
+A height-1 header that claims 0x1d00ffff but whose hash exceeds that
+target must be rejected as high-hash. Do not expect an unmined
+0x1A01A53D header to be accepted. E2a (valid hash, nBits ≠ DAA) is
+unit-priority: at height 1 the required bits are already difficulty 1,
+so a easier-valid claimed nBits is not available here.
 
-bmbnet fAllowSubmitBlockSkipPoW temporary default true is asserted in
-src/test/bmb_isolation_tests.cpp (not as a final user-approved consensus rule).
-This file covers gncnet E2 only.
+RPC only (no P2P): MAGIC_BYTES has no gncnet entry. No getblock/
+getblockheader/getdifficulty.
 """
 
-from test_framework.blocktools import create_block, create_coinbase
+from bmb_powutil import DIFF1_NBITS, assert_reject_reason, genesis_prev, make_successor
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 
@@ -23,31 +25,23 @@ class SubmitBlockPoWGuardGncnetTest(BitcoinTestFramework):
     def set_test_params(self):
         self.num_nodes = 1
         self.setup_clean_chain = True
-        # Confirm: framework chain attribute / -chain=gncnet / -gncnet.
         self.chain = "gncnet"
 
     def run_test(self):
         node = self.nodes[0]
-        info = node.getblockchaininfo()
-        assert_equal(info["chain"], "gncnet")
-        assert_equal(node.getblockcount(), 0)
+        prev = genesis_prev(node)
+        assert_equal(prev["chain"], "gncnet")
+        assert_equal(prev["count"], 0)
+        tip = prev["hash_hex"]
 
-        tip_hash = node.getbestblockhash()
-        tip = node.getblock(tip_hash)
-        # Height 1 on gncnet is still the pre-fork Bitcoin subsidy (50 BTC).
-        # create_block(hashprev, coinbase, *, ntime=...): ntime is keyword-only.
-        # CBlock has no rehash(); hash_int/hash_hex are computed from the header.
-        block = create_block(int(tip_hash, 16), create_coinbase(1), ntime=tip["time"] + 1)
-        block.nBits = 0x1A01A53D
-
+        self.log.info("E2b: gncnet submitblock rejects high-hash even with skip on")
+        block = make_successor(prev["hash_int"], prev["height"], prev["ntime"], nbits=DIFF1_NBITS, mine=False)
         result = node.submitblock(block.serialize().hex())
-        # E2: check_pow=false path. The block must not be rejected for PoW /
-        # bad-diffbits / high-hash. Acceptance (result is None and tip moves)
-        # is the strict candidate while the skip flag is provisionally true.
-        # If another non-PoW rule rejects the block, that is a different
-        # failure and must not be papered over by weakening this assert.
-        assert_equal(result, None)
-        assert_equal(node.getblockcount(), 1)
+        # This reject reason also confirms the node checks the hash against
+        # claimed 0x1d00ffff (height-1 required bits, §15.3).
+        assert_reject_reason(result, "high-hash", context="E2b-gncnet")
+        assert_equal(node.getbestblockhash(), tip)
+        assert_equal(node.getblockcount(), 0)
 
 
 if __name__ == "__main__":

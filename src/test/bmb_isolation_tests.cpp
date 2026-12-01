@@ -63,15 +63,15 @@ BOOST_AUTO_TEST_CASE(flag_matrix_asert_height1_subsidy)
     BOOST_CHECK(bp.fBmbASERT);
     BOOST_CHECK(bp.fBmbHeight1CoinbaseException);
     BOOST_CHECK(!bp.fGncSubsidySchedule);
-    // §13.5 / §14: temporary default is true (user confirmation unfinished).
-    // Asserting the temporary default is allowed. Do not document it as a
-    // final user-approved consensus rule.
+    // §13.5 / §15 (A): 춘식 결정 — true. Meaning is bad-diffbits skip only;
+    // hash PoW stays checked (E2b). Flag may be renamed to
+    // fAllowSubmitBlockSkipDiffBits; if so, adjust this identifier only.
     BOOST_CHECK(bp.fAllowSubmitBlockSkipPoW);
 
     const auto& gp = gnc->GetConsensus();
     BOOST_CHECK(!gp.fBmbASERT);
     BOOST_CHECK(!gp.fBmbHeight1CoinbaseException);
-    BOOST_CHECK(gp.fAllowSubmitBlockSkipPoW); // 잠정, E2
+    BOOST_CHECK(gp.fAllowSubmitBlockSkipPoW); // §13.5 결정, 의미는 bad-diffbits만
     BOOST_CHECK(gp.fGncSubsidySchedule);
     BOOST_CHECK_EQUAL(gp.nGncForkHeight, 556760);
 }

@@ -1,46 +1,30 @@
 #!/usr/bin/env python3
 # Copyright (c) 2026 BMB U0 tests. When copied into bitcoin--bmb, replace this
 # header with the tree's usual license notice.
-"""submitblock / P2P PoW isolation (acceptance E1, E3).
+"""Default-chain submitblock / P2P PoW isolation (acceptance E1a, E1b, E3).
 
 Apply as: test/functional/feature_submitblock_pow_guard.py
 
-E1: default-chain (regtest) submitblock of a block with wrong nBits/PoW is
-    rejected (check_pow=true). Current feat still passes check_pow=false on
-    every chain, so this test is expected to FAIL until U5.
-E3: P2P delivery on a default chain still checks PoW (regression; not changed
-    by this work). Expected to PASS on current feat per spec §2
-    (P2P net_processing uses ProcessNewBlock default check_pow=true).
+E1a: regtest submitblock, hash exceeds the claimed nBits target → high-hash.
+     Claimed nBits is 0x1d00ffff (difficulty 1): regtest's required bits
+     (0x207fffff) are too easy to find a high-hash against in practice.
+     CheckBlockHeader runs before nBits/DAA contrast, so high-hash is still
+     the expected reject reason.
+E1b: regtest submitblock, hash meets claimed 0x1d00ffff but nBits ≠ DAA
+     (required 0x207fffff) → bad-diffbits.
+E3:  P2P on regtest checks both: high-hash (E3-hash) and bad-diffbits (E3-nBits).
+     A misbehaving peer may disconnect; use send_without_ping.
 
-E2 (gncnet submitblock skip) is in feature_submitblock_pow_guard_gncnet.py.
-Do not use explorer fields. Exact reject-reason strings are not in the spec;
-rejection is asserted by a non-success submitblock result and an unchanged tip.
+Do not pass a case with an unmined 0x1A01A53D header. Do not call
+getblock/getblockheader/getdifficulty. gncnet/bmbnet cases are in the
+companion scripts (E2b only; E2a is unit-priority).
 """
 
-from test_framework.blocktools import create_block, create_coinbase
+from bmb_powutil import DIFF1_NBITS, assert_reject_reason, genesis_prev, make_successor
 from test_framework.messages import msg_block
 from test_framework.p2p import P2PInterface
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
-
-
-def make_bad_pow_block(node):
-    """Build a successor of the tip whose nBits/PoW is wrong.
-
-    E1 wording: '헤더 nBits/PoW가 잘못된 블록'.
-    On regtest the default target is very easy, so an unsolved header may still
-    meet the real target. The header nBits is set to a hard target the hash
-    will not meet, which is also not the required difficulty.
-    """
-    tip_hash = node.getbestblockhash()
-    tip = node.getblock(tip_hash)
-    height = tip["height"] + 1
-    # create_block(hashprev, coinbase, *, ntime=...): ntime is keyword-only.
-    # CBlock has no rehash(); hash_int/hash_hex are computed from the header.
-    block = create_block(int(tip_hash, 16), create_coinbase(height), ntime=tip["time"] + 1)
-    # 0x1a01a53d is a hard target (BMB ASERT anchor bits). Do not solve.
-    block.nBits = 0x1A01A53D
-    return block
 
 
 class SubmitBlockPoWGuardTest(BitcoinTestFramework):
@@ -50,34 +34,54 @@ class SubmitBlockPoWGuardTest(BitcoinTestFramework):
 
     def run_test(self):
         node = self.nodes[0]
-        self.generate(node, 1)
+        # All cases here are rejected, so the tip stays genesis. Build each
+        # successor from genesis without nBits→target RPCs.
+        prev = genesis_prev(node)
+        assert_equal(prev["count"], 0)
+        tip = prev["hash_hex"]
 
-        self.log.info("E1: default-chain submitblock rejects a bad-nBits/PoW block")
-        self._test_e1_submitblock_rejects(node)
-
-        self.log.info("E3: default-chain P2P delivery still checks PoW")
-        self._test_e3_p2p_rejects(node)
-
-    def _test_e1_submitblock_rejects(self, node):
-        tip = node.getbestblockhash()
-        block = make_bad_pow_block(node)
+        self.log.info("E1a: default-chain submitblock rejects a high-hash block")
+        # ntime offsets keep headers distinct if a case unexpectedly accepted.
+        block = make_successor(prev["hash_int"], prev["height"], prev["ntime"], nbits=DIFF1_NBITS, mine=False)
         result = node.submitblock(block.serialize().hex())
-        # submitblock returns None on acceptance, a string (or equivalent) on reject.
-        assert result is not None, 'submitblock accepted a block that must be rejected, result=%r' % (result,)
+        assert_reject_reason(result, "high-hash", context="E1a")
         assert_equal(node.getbestblockhash(), tip)
+        assert_equal(node.getblockcount(), 0)
 
-    def _test_e3_p2p_rejects(self, node):
-        tip = node.getbestblockhash()
-        peer = node.add_p2p_connection(P2PInterface())
-        block = make_bad_pow_block(node)
-        # A bad-PoW block is rejected (high-hash) and the node disconnects
-        # the misbehaving peer. send_and_ping cannot be used: it requires
-        # the connection to stay up. send_without_ping + wait_for_disconnect
-        # is the framework pattern when a message leads to a disconnect.
-        with node.assert_debug_log(["high-hash"]):
-            peer.send_without_ping(msg_block(block))
-            peer.wait_for_disconnect()
+        self.log.info("E1b: default-chain submitblock rejects claimed-nBits ≠ DAA (hash valid)")
+        block = make_successor(prev["hash_int"], prev["height"], prev["ntime"] + 1, nbits=DIFF1_NBITS, mine=True)
+        result = node.submitblock(block.serialize().hex())
+        assert_reject_reason(result, "bad-diffbits", context="E1b")
         assert_equal(node.getbestblockhash(), tip)
+        assert_equal(node.getblockcount(), 0)
+
+        self.log.info("E3-hash: default-chain P2P still rejects high-hash")
+        self._p2p_reject(
+            node,
+            make_successor(prev["hash_int"], prev["height"], prev["ntime"] + 2, nbits=DIFF1_NBITS, mine=False),
+            expected_log="high-hash",
+            expect_disconnect=True,
+            tip=tip,
+        )
+
+        self.log.info("E3-nBits: default-chain P2P still rejects bad-diffbits")
+        self._p2p_reject(
+            node,
+            make_successor(prev["hash_int"], prev["height"], prev["ntime"] + 3, nbits=DIFF1_NBITS, mine=True),
+            expected_log="bad-diffbits",
+            expect_disconnect=False,
+            tip=tip,
+        )
+
+    def _p2p_reject(self, node, block, *, expected_log, expect_disconnect, tip):
+        peer = node.add_p2p_connection(P2PInterface())
+        # timeout>0: send_without_ping is async; wait for the log after yield.
+        with node.assert_debug_log([expected_log], timeout=60):
+            peer.send_without_ping(msg_block(block))
+            if expect_disconnect:
+                peer.wait_for_disconnect()
+        assert_equal(node.getbestblockhash(), tip)
+        assert_equal(node.getblockcount(), 0)
         node.disconnect_p2ps()
 
 

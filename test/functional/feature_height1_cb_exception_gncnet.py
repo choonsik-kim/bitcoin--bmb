@@ -6,12 +6,22 @@
 Apply as: test/functional/feature_height1_cb_exception_gncnet.py
 
 C3: gncnet height 1, coinbase > 50 BTC → bad-cb-amount.
-Current feat exempts height 1 on every chain, so this test is expected to
-FAIL until U4. Requires chain name "gncnet". E2 skip-PoW may be used to
-submit an otherwise valid header.
+Not a PoW-skip test. The height-1 block is mined to 0x1d00ffff.
+A preceding unsolved 0x1d00ffff probe must be high-hash (confirms hash
+PoW against those claimed bits). The C3 reject reason must be
+bad-cb-amount, not high-hash or bad-diffbits.
+
+RPC only. No getblock/getblockheader/getdifficulty.
 """
 
-from test_framework.blocktools import create_block, create_coinbase
+from bmb_powutil import (
+    DIFF1_NBITS,
+    assert_reject_reason,
+    genesis_prev,
+    make_successor,
+    set_coinbase_value,
+)
+from test_framework.blocktools import create_coinbase
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal
 
@@ -26,26 +36,31 @@ class Height1CbExceptionGncnetTest(BitcoinTestFramework):
 
     def run_test(self):
         node = self.nodes[0]
-        info = node.getblockchaininfo()
-        assert_equal(info["chain"], "gncnet")
+        prev = genesis_prev(node)
+        assert_equal(prev["chain"], "gncnet")
+        assert_equal(prev["count"], 0)
+
+        self.log.info("Height-1 required nBits 0x1d00ffff: unsolved header must be high-hash")
+        probe = make_successor(prev["hash_int"], 1, prev["ntime"], nbits=DIFF1_NBITS, mine=False)
+        probe_result = node.submitblock(probe.serialize().hex())
+        assert_reject_reason(probe_result, "high-hash", context="C3-nBits-probe")
+        assert_equal(node.getbestblockhash(), prev["hash_hex"])
         assert_equal(node.getblockcount(), 0)
 
-        tip_hash = node.getbestblockhash()
-        tip = node.getblock(tip_hash)
-        coinbase = create_coinbase(1)
-        for txout in coinbase.vout:
-            txout.nValue = 0
-        coinbase.vout[-1].nValue = OVERSIZE_SAT
-        # CTransaction has no rehash(); txid is a serialize-backed property.
-        # ntime is keyword-only. create_block sets hashMerkleRoot from this coinbase.
-        block = create_block(int(tip_hash, 16), coinbase, ntime=tip["time"] + 1)
-        block.solve()
-
+        self.log.info("C3: height-1 coinbase above 50 BTC must be bad-cb-amount (mined 0x1d00ffff)")
+        coinbase = set_coinbase_value(create_coinbase(1), OVERSIZE_SAT)
+        block = make_successor(
+            prev["hash_int"], 1, prev["ntime"] + 1, nbits=DIFF1_NBITS, mine=True, coinbase=coinbase
+        )
         result = node.submitblock(block.serialize().hex())
-        assert result is not None, 'submitblock accepted a block that must be rejected, result=%r' % (result,)
         if isinstance(result, str):
-            assert "bad-cb-amount" in result, result
-        assert_equal(node.getbestblockhash(), tip_hash)
+            assert "bad-diffbits" not in result, (
+                "C3: solved 0x1d00ffff was rejected as bad-diffbits; "
+                "height-1 required nBits is not 0x1d00ffff: %r" % (result,)
+            )
+            assert "high-hash" not in result, "C3: solved 0x1d00ffff was rejected as high-hash: %r" % (result,)
+        assert_reject_reason(result, "bad-cb-amount", context="C3")
+        assert_equal(node.getbestblockhash(), prev["hash_hex"])
         assert_equal(node.getblockcount(), 0)
 
 
