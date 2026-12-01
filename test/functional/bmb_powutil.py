@@ -31,19 +31,19 @@ C1_SAT = 1_968_750_312_500_000
 C_OVERSIZE_SAT = 50 * COIN + 1
 
 # nTime = genesis_mediantime + offset. Deterministic per chain genesis time.
-# C4 is C1.nTime + 1, i.e. the same genesis mediantime + 2.
+# C4 is C1.nTime + 1, i.e. the same genesis mediantime + (C1 offset + 1).
 CASE_NTIME_OFFSET = {
-    "C1": 1,
+    "C1": 4,
     "C3": 1,
-    "C4": 2,
+    "C4": 5,
 }
 
 # Filled from bmb-lab nonce search (bmb_print_nonce_targets.py).
 # None is not a skip: apply_fixed_nonce() fails with the header hex to solve.
 FIXED_NONCES = {
-    "C1": None,  # full uint32 space has no hash <= 0x1d00ffff for this header
+    "C1": 1906661855,
     "C3": 574151431,
-    "C4": None,  # C4.prev is C1 hash; C1 nonce does not exist
+    "C4": 2910500624,
 }
 
 
