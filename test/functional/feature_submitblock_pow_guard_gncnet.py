@@ -35,9 +35,10 @@ class SubmitBlockPoWGuardGncnetTest(BitcoinTestFramework):
         tip_hash = node.getbestblockhash()
         tip = node.getblock(tip_hash)
         # Height 1 on gncnet is still the pre-fork Bitcoin subsidy (50 BTC).
-        block = create_block(int(tip_hash, 16), create_coinbase(1), tip["time"] + 1)
+        # create_block(hashprev, coinbase, *, ntime=...): ntime is keyword-only.
+        # CBlock has no rehash(); hash_int/hash_hex are computed from the header.
+        block = create_block(int(tip_hash, 16), create_coinbase(1), ntime=tip["time"] + 1)
         block.nBits = 0x1A01A53D
-        block.rehash()
 
         result = node.submitblock(block.serialize().hex())
         # E2: check_pow=false path. The block must not be rejected for PoW /

@@ -35,10 +35,11 @@ def make_bad_pow_block(node):
     tip_hash = node.getbestblockhash()
     tip = node.getblock(tip_hash)
     height = tip["height"] + 1
-    block = create_block(int(tip_hash, 16), create_coinbase(height), tip["time"] + 1)
+    # create_block(hashprev, coinbase, *, ntime=...): ntime is keyword-only.
+    # CBlock has no rehash(); hash_int/hash_hex are computed from the header.
+    block = create_block(int(tip_hash, 16), create_coinbase(height), ntime=tip["time"] + 1)
     # 0x1a01a53d is a hard target (BMB ASERT anchor bits). Do not solve.
     block.nBits = 0x1A01A53D
-    block.rehash()
     return block
 
 

@@ -36,12 +36,10 @@ class Height1CbExceptionGncnetTest(BitcoinTestFramework):
         for txout in coinbase.vout:
             txout.nValue = 0
         coinbase.vout[-1].nValue = OVERSIZE_SAT
-        coinbase.rehash()
-        block = create_block(int(tip_hash, 16), coinbase, tip["time"] + 1)
-        try:
-            block.solve()
-        except Exception:
-            block.rehash()
+        # CTransaction has no rehash(); txid is a serialize-backed property.
+        # ntime is keyword-only. create_block sets hashMerkleRoot from this coinbase.
+        block = create_block(int(tip_hash, 16), coinbase, ntime=tip["time"] + 1)
+        block.solve()
 
         result = node.submitblock(block.serialize().hex())
         assert result is not None, 'submitblock accepted a block that must be rejected, result=%r' % (result,)

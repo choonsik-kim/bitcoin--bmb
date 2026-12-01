@@ -28,7 +28,7 @@ def _set_coinbase_value(coinbase, value_sat):
     for txout in coinbase.vout:
         txout.nValue = 0
     coinbase.vout[-1].nValue = value_sat
-    coinbase.rehash()
+    # CTransaction has no rehash(); txid is a serialize-backed property.
     return coinbase
 
 
@@ -44,13 +44,12 @@ class Height1CbExceptionBmbnetTest(BitcoinTestFramework):
         tip = node.getblock(tip_hash)
         height = tip["height"] + 1
         coinbase = _set_coinbase_value(create_coinbase(height), value_sat)
-        block = create_block(int(tip_hash, 16), coinbase, tip["time"] + 1)
-        try:
-            block.solve()
-        except Exception:
-            # If solving is not feasible, leave the unsolved header; skip-PoW
-            # may still allow C1/C4 to be evaluated. Do not drop the amount asserts.
-            block.rehash()
+        # ntime is keyword-only. create_block already sets hashMerkleRoot from
+        # the modified coinbase. CBlock.solve() increments nNonce; it does not raise.
+        # skip-PoW may still allow C1/C4 if nBits is not the chain's required bits.
+        # Do not drop the amount asserts.
+        block = create_block(int(tip_hash, 16), coinbase, ntime=tip["time"] + 1)
+        block.solve()
         return node.submitblock(block.serialize().hex()), tip_hash
 
     def run_test(self):

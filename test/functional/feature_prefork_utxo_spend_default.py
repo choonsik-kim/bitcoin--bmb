@@ -26,9 +26,8 @@ Without those, the test is skipped (not failed, and not marked as a pass of
 """
 
 import os
-import unittest
 
-from test_framework.test_framework import BitcoinTestFramework
+from test_framework.test_framework import BitcoinTestFramework, SkipTest
 from test_framework.util import assert_equal
 
 
@@ -38,25 +37,24 @@ class PreforkUtxoSpendDefaultTest(BitcoinTestFramework):
         self.setup_clean_chain = True
         self.chain = "gncnet"
 
-    def skip_if_no_fixture(self):
+    def skip_test_if_missing_module(self):
+        # Called from setup() after logging, before setup_chain/setup_network.
+        # Raise the framework SkipTest (not unittest.SkipTest) so main() sets
+        # TestStatus.SKIPPED and exits 77. Missing fixture must not look like a pass.
         needed = ["BMB_GNC_PREFORK_DATADIR", "BMB_GNC_PREFORK_TXID", "BMB_GNC_PREFORK_VOUT"]
         missing = [k for k in needed if not os.environ.get(k)]
         if missing:
-            self.skip_test_if_missing_module = None
-            self.skip_test("§11 runtime spend requires %s (see file header)" % ",".join(missing))
+            raise SkipTest(
+                "§11 runtime spend requires env %s; skip is neither a pass nor a fail of the default-allow rule"
+                % ",".join(missing)
+            )
 
     def add_options(self, parser):
         # Keep CLI open for a later runner wrapper; env vars are the documented hook.
         pass
 
     def run_test(self):
-        missing = [k for k in ("BMB_GNC_PREFORK_DATADIR", "BMB_GNC_PREFORK_TXID", "BMB_GNC_PREFORK_VOUT") if not os.environ.get(k)]
-        if missing:
-            raise unittest.SkipTest(
-                "§11 runtime spend requires env %s; skip is neither a pass nor a fail of the default-allow rule"
-                % ",".join(missing)
-            )
-
+        # Fixture presence was required in skip_test_if_missing_module.
         node = self.nodes[0]
         info = node.getblockchaininfo()
         assert_equal(info["chain"], "gncnet")

@@ -37,8 +37,9 @@ def submit_height1_with_value(node, value_sat):
     for txout in coinbase.vout:
         txout.nValue = 0
     coinbase.vout[-1].nValue = value_sat
-    coinbase.rehash()
-    block = create_block(int(tip_hash, 16), coinbase, tip["time"] + 1)
+    # CTransaction has no rehash(); txid is a serialize-backed property.
+    # create_block sets hashMerkleRoot from this modified coinbase. ntime is keyword-only.
+    block = create_block(int(tip_hash, 16), coinbase, ntime=tip["time"] + 1)
     block.solve()
     return node.submitblock(block.serialize().hex()), tip_hash
 
