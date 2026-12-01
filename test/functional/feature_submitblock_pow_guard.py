@@ -70,7 +70,13 @@ class SubmitBlockPoWGuardTest(BitcoinTestFramework):
         tip = node.getbestblockhash()
         peer = node.add_p2p_connection(P2PInterface())
         block = make_bad_pow_block(node)
-        peer.send_and_ping(msg_block(block))
+        # A bad-PoW block is rejected (high-hash) and the node disconnects
+        # the misbehaving peer. send_and_ping cannot be used: it requires
+        # the connection to stay up. send_without_ping + wait_for_disconnect
+        # is the framework pattern when a message leads to a disconnect.
+        with node.assert_debug_log(["high-hash"]):
+            peer.send_without_ping(msg_block(block))
+            peer.wait_for_disconnect()
         assert_equal(node.getbestblockhash(), tip)
         node.disconnect_p2ps()
 

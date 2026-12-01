@@ -2328,6 +2328,11 @@ script_verify_flags GetBlockScriptFlags(const CBlockIndex& block_index, const Ch
 }
 
 
+// ProcessNewBlock sets this false around ActivateBestChain when check_pow is false
+// so ConnectBlock's safety re-check does not re-impose PoW. thread_local so a
+// concurrent P2P ProcessNewBlock on another thread keeps the default true.
+static thread_local bool g_check_pow_on_connect{true};
+
 /** Apply the effects of this block (with given index) on the UTXO set represented by coins.
  *  Validity checks that depend on the UTXO set are also done; ConnectBlock()
  *  can fail if those validity checks fail (among other reasons). */
@@ -2356,7 +2361,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
     // is enforced in ContextualCheckBlockHeader(); we wouldn't want to
     // re-enforce that rule here (at least until we make it impossible for
     // the clock to go backward).
-    if (!CheckBlock(block, state, params.GetConsensus(), !fJustCheck, !fJustCheck)) {
+    // Honor ProcessNewBlock(check_pow=false) for this thread only. fJustCheck
+    // still skips both the PoW and merkle re-checks (TestBlockValidity path).
+    const bool fCheckPOW = !fJustCheck && g_check_pow_on_connect;
+    if (!CheckBlock(block, state, params.GetConsensus(), fCheckPOW, !fJustCheck)) {
         if (state.GetResult() == BlockValidationResult::BLOCK_MUTATED) {
             // We don't write down blocks to disk if they may have been
             // corrupted, so this should be impossible unless we're having hardware
@@ -4264,7 +4272,7 @@ bool ChainstateManager::AcceptBlockHeader(const CBlockHeader& block, BlockValida
             return true;
         }
 
-        if (!CheckBlockHeader(block, state, GetConsensus())) {
+        if (!CheckBlockHeader(block, state, GetConsensus(), check_pow)) {
             LogDebug(BCLog::VALIDATION, "%s: Consensus::CheckBlockHeader: %s, %s\n", __func__, hash.ToString(), state.ToString());
             return false;
         }
@@ -4495,6 +4503,14 @@ bool ChainstateManager::ProcessNewBlock(const std::shared_ptr<const CBlock>& blo
     }
 
     NotifyHeaderTip();
+
+    struct ScopedCheckPowOnConnect {
+        const bool prev;
+        explicit ScopedCheckPowOnConnect(bool value) : prev(g_check_pow_on_connect) { g_check_pow_on_connect = value; }
+        ~ScopedCheckPowOnConnect() { g_check_pow_on_connect = prev; }
+    };
+    // Covers both ActivateBestChain calls below (active and optional background).
+    const ScopedCheckPowOnConnect scoped_pow{check_pow};
 
     BlockValidationState state; // Only used to report errors, not invalidity - ignore it
     if (!ActiveChainstate().ActivateBestChain(state, block)) {
