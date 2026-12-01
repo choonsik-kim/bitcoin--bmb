@@ -4,7 +4,7 @@
 
 - 목적: 이 트리에서 운영하는 세 체인(기본 비트코인 / `-bmbnet` / `-gncnet`)의 차이와 짧은 운영·테스트 방법을 정리한다.
 - 대상 커밋: `f5c6eabb0c173be1b786d75ae042105caca85242` (2026-12-01, Asia/Seoul, bmb-lab 저장소에서 읽기 전용 확인). 현재 `master` = `feat/gncnet-chain` = `feat/chain-isolation` = 이 커밋. 커밋 메시지: `test: C1 ntime 오프셋 +4 및 C1/C4 고정 nonce 반영`. 작업 지시 기준으로 이 커밋에 3체인 분리가 반영되어 있다. 이 문서 작업에서 소스를 전수 감사하지는 않았다.
-- 이 문서는 기존 저장소 `README.md`를 대체하지 않는다. 기존 README는 수정하지 않았다.
+- 이 문서는 기존 저장소 `README.md`를 대체하지 않으며, `README.md`는 이 문서에 맞춰 bmbnet RPC 기본값(8337)과 submitblock PoW 생략 범위(결정 A)만 정정했다.
 - 작성일: 2026-12-01 (Asia/Seoul).
 - 주의: `chain-isolation-spec.md` 머리말의 대상 커밋(`3f2009802e`, 비교용 `6e9cf8a17a`)과 박스 스냅샷 `SNAPSHOT_HEAD.txt`(`3f2009802e…`)는 구버전이다. 이 문서의 "현재"는 위 bmb-lab 확인 커밋을 따른다.
 - 브랜치 정책: feature 브랜치는 유지한다. push·병합은 춘식 승인 후에만 한다.
@@ -132,6 +132,6 @@ build-isolation/test/functional/test_runner.py \
 - submitblock 결정 A 잔여 위험: 주장 nBits만 쉽게 잡고 그 타깃을 충족하는 유효 해시를 만든 블록이, 로컬 RPC `submitblock`으로 수용될 수 있다. 외부 연결 없이 운영할 것을 권장한다. P2P 경로와 `ProcessNewBlock` 기본 인자는 바꾸지 않으므로 P2P는 계속 검사한다.
 - 이 문서의 빌드·테스트 명령은 문서화만 했고, 이번 작업에서 실행·통과를 확인하지 않았다(미검증).
 - 레거시 블록 재구성(0–556,759 가져오기, `--submit`): 미착수·승인 전. 절차를 단정하지 않는다.
-- 기존 저장소 `README.md`는 아직 갱신하지 않았다. bmbnet RPC 코드 기본을 8338로 두거나, `submitblock`이 체인 무관하게 해시 PoW까지 생략한다고 적은 구서술이 남아 있을 수 있다. 현재 스펙·코드 기본은 이 문서(RPC 8337, 결정 A)를 따른다.
+- 기존 저장소 `README.md`는 이 문서에 맞춰 bmbnet RPC 기본값(8337)과 submitblock PoW 생략 범위(결정 A)를 정정했다. 과거 `check_pow` 기록 표 등 일부 구서술은 남아 있을 수 있다.
 - 스펙 머리말의 HEAD 커밋은 현재와 불일치한다(구버전).
 - 내부 작업 문서 스냅샷에는 최상위 README가 포함되지 않았다. 기존 README 구조는 이 저장소의 `README.md`를 읽기 전용으로 참고했다.
