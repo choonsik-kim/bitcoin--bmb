@@ -428,6 +428,8 @@ NON_SCRIPTS = [
     "combine_logs.py",
     "create_cache.py",
     "test_runner.py",
+    "bmb_print_nonce_targets.py",
+    "bmb_powutil.py",
 ]
 
 def main():

@@ -20,6 +20,7 @@
 #include <test/util/setup_common.h>
 #include <uint256.h>
 
+#include <cstdint>
 #include <string>
 
 BOOST_FIXTURE_TEST_SUITE(bmb_isolation_tests, BasicTestingSetup)
@@ -224,25 +225,27 @@ BOOST_AUTO_TEST_CASE(d_no_success_expectation_for_gncnet_nbits_change_after_5567
 
 BOOST_AUTO_TEST_CASE(f_ports)
 {
-    // F1 / F2
-    BOOST_CHECK_EQUAL(NamedBaseParams(*this, "bmbnet")->RPCPort(), 8337);
-    BOOST_CHECK_EQUAL(NamedParams(*this, "bmbnet")->GetDefaultPort(), 8338);
-
-    // F3
-    BOOST_CHECK_EQUAL(NamedBaseParams(*this, "gncnet")->RPCPort(), 18537);
-    BOOST_CHECK_EQUAL(NamedParams(*this, "gncnet")->GetDefaultPort(), 18538);
-
-    // F4
-    BOOST_CHECK_EQUAL(NamedBaseParams(*this, "main")->RPCPort(), 8332);
-    BOOST_CHECK_EQUAL(NamedParams(*this, "main")->GetDefaultPort(), 8333);
-    BOOST_CHECK_EQUAL(NamedBaseParams(*this, "test")->RPCPort(), 18332);
-    BOOST_CHECK_EQUAL(NamedParams(*this, "test")->GetDefaultPort(), 18333);
-    BOOST_CHECK_EQUAL(NamedBaseParams(*this, "testnet4")->RPCPort(), 48332);
-    BOOST_CHECK_EQUAL(NamedParams(*this, "testnet4")->GetDefaultPort(), 48333);
-    BOOST_CHECK_EQUAL(NamedBaseParams(*this, "signet")->RPCPort(), 38332);
-    BOOST_CHECK_EQUAL(NamedParams(*this, "signet")->GetDefaultPort(), 38333);
-    BOOST_CHECK_EQUAL(NamedBaseParams(*this, "regtest")->RPCPort(), 18443);
-    BOOST_CHECK_EQUAL(NamedParams(*this, "regtest")->GetDefaultPort(), 18444);
+    // Hold unique_ptr for the full check (do not bind references to
+    // GetConsensus()/ports on a temporary unique_ptr).
+    const struct {
+        const char* chain;
+        uint16_t rpc;
+        uint16_t p2p;
+    } rows[] = {
+        {"bmbnet", 8337, 8338},   // F1 / F2
+        {"gncnet", 18537, 18538}, // F3
+        {"main", 8332, 8333},     // F4
+        {"test", 18332, 18333},
+        {"testnet4", 48332, 48333},
+        {"signet", 38332, 38333},
+        {"regtest", 18443, 18444},
+    };
+    for (const auto& r : rows) {
+        const auto base = NamedBaseParams(*this, r.chain);
+        const auto params = NamedParams(*this, r.chain);
+        BOOST_CHECK_EQUAL(base->RPCPort(), r.rpc);
+        BOOST_CHECK_EQUAL(params->GetDefaultPort(), r.p2p);
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -255,9 +258,13 @@ BOOST_AUTO_TEST_CASE(c_height1_exception_flag_matrix)
 {
     // C1: exemption on bmbnet. C2: off on main, testnet3, testnet4, signet, regtest.
     // C3: off on gncnet. C4: exemption is height==1 only.
-    BOOST_CHECK(NamedParams(*this, "bmbnet")->GetConsensus().fBmbHeight1CoinbaseException);
+    {
+        const auto bmb = NamedParams(*this, "bmbnet");
+        BOOST_CHECK(bmb->GetConsensus().fBmbHeight1CoinbaseException);
+    }
     for (const char* chain : {"main", "test", "testnet4", "signet", "regtest", "gncnet"}) {
-        BOOST_CHECK_MESSAGE(!NamedParams(*this, chain)->GetConsensus().fBmbHeight1CoinbaseException,
+        const auto holder = NamedParams(*this, chain);
+        BOOST_CHECK_MESSAGE(!holder->GetConsensus().fBmbHeight1CoinbaseException,
                             std::string(chain) + " must not grant the height-1 coinbase exception");
     }
 }

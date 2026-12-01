@@ -110,49 +110,69 @@ BOOST_AUTO_TEST_CASE(e1a_e2b_high_hash_fails_checkproofofwork)
 }
 
 // ---------------------------------------------------------------------------
-// E1b / E2a fixture: non-boundary height 100, prev nBits 0x1c00ffff (harder).
-// Required should echo prev (or otherwise differ from claimed difficulty 1).
-// Claimed 0x1d00ffff, hash meets that easy target.
+// E1b / E2a fixture. Do not mine 0x1d00ffff here (~2^32 hashes; measured 405s).
 // Accept/reject of bad-diffbits is not asserted (no §13.3 hook).
 // ---------------------------------------------------------------------------
 
 BOOST_AUTO_TEST_CASE(e1b_e2a_claimed_diff1_differs_from_required)
 {
-    CBlockIndex last;
-    last.nHeight = 100;
-    last.nBits = 0x1c00ffff;
-    last.nTime = 1500000000;
-    last.pprev = nullptr;
+    // E1b (regtest / default-chain): claim 0x1f00ffff, harder than typical
+    // required 0x207fffff, ~2^16 hashes, inside regtest powLimit. Mine.
+    // 0x1f00ffff must not be used on main/gncnet/bmbnet (powLimit 0x1d00ffff).
+    {
+        const auto reg_holder = NamedParams(*this, "regtest");
+        const auto& p = reg_holder->GetConsensus();
+        BOOST_CHECK(!p.fAllowSubmitBlockSkipPoW); // skip off: bad-diffbits still applies
 
-    CBlockHeader hdr;
-    hdr.nVersion = 1;
-    hdr.nTime = last.nTime + 600;
-    hdr.nBits = DIFF1_NBITS;
+        CBlockIndex last;
+        last.nHeight = 100;
+        last.nBits = 0x207fffff;
+        last.nTime = 1500000000;
+        last.pprev = nullptr;
 
-    bool mined = false;
-    for (const char* chain : {"main", "regtest", "gncnet", "bmbnet"}) {
+        CBlockHeader hdr;
+        hdr.nVersion = 1;
+        hdr.nTime = last.nTime + 600;
+        hdr.nBits = 0x1f00ffff;
+
+        const unsigned int required = GetNextWorkRequired(&last, &hdr, p);
+        BOOST_CHECK_MESSAGE(required != 0x1f00ffffu,
+                            "E1b: required nBits must differ from claimed 0x1f00ffff, got " +
+                                std::to_string(required));
+        MineHeader(hdr, p);
+        BOOST_CHECK_MESSAGE(CheckProofOfWork(hdr.GetHash(), hdr.nBits, p),
+                            "E1b: hash must meet claimed 0x1f00ffff");
+    }
+
+    // E2a (gncnet/bmbnet): required echoes harder prev 0x1c00ffff, claimed
+    // 0x1d00ffff (powLimit, ≠ required). No mining (hash-meets-claimed at
+    // difficulty 1 is the fixed-nonce functional C/E2 path).
+    for (const char* chain : {"gncnet", "bmbnet"}) {
         const auto holder = NamedParams(*this, chain);
         const auto& p = holder->GetConsensus();
+        BOOST_CHECK_MESSAGE(p.fAllowSubmitBlockSkipPoW,
+                            std::string(chain) + " E2a: skip flag true (bad-diffbits only)");
+
+        CBlockIndex last;
+        last.nHeight = 100;
+        last.nBits = 0x1c00ffff;
+        last.nTime = 1500000000;
+        last.pprev = nullptr;
+
+        CBlockHeader hdr;
+        hdr.nVersion = 1;
+        hdr.nTime = last.nTime + 600;
+        hdr.nBits = DIFF1_NBITS;
+
         const unsigned int required = GetNextWorkRequired(&last, &hdr, p);
         BOOST_CHECK_MESSAGE(required != DIFF1_NBITS,
                             std::string(chain) +
-                                " E1b/E2a fixture: required nBits must differ from claimed 0x1d00ffff, got " +
+                                " E2a fixture: required nBits must differ from claimed 0x1d00ffff, got " +
                                 std::to_string(required));
-        if (!mined) {
-            MineHeader(hdr, p);
-            mined = true;
-        }
-        BOOST_CHECK_MESSAGE(CheckProofOfWork(hdr.GetHash(), hdr.nBits, p),
-                            std::string(chain) +
-                                " E1b/E2a: hash must meet claimed 0x1d00ffff");
     }
 
-    const auto& def = NamedParams(*this, "main")->GetConsensus();
-    const auto& gnc = NamedParams(*this, "gncnet")->GetConsensus();
-    const auto& bmb = NamedParams(*this, "bmbnet")->GetConsensus();
-    BOOST_CHECK(!def.fAllowSubmitBlockSkipPoW); // E1b: skip off, bad-diffbits must still apply
-    BOOST_CHECK(gnc.fAllowSubmitBlockSkipPoW);  // E2a: skip on (bad-diffbits only)
-    BOOST_CHECK(bmb.fAllowSubmitBlockSkipPoW);
+    const auto main_holder = NamedParams(*this, "main");
+    BOOST_CHECK(!main_holder->GetConsensus().fAllowSubmitBlockSkipPoW);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

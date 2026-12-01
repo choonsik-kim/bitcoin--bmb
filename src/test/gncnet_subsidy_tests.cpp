@@ -181,7 +181,10 @@ BOOST_AUTO_TEST_CASE(b_flag_off_and_b1_b3)
         BOOST_CHECK_MESSAGE(!holder->GetConsensus().fGncSubsidySchedule,
                             chain + " must leave fGncSubsidySchedule false");
     }
-    BOOST_CHECK(!NamedParams(*this, "bmbnet")->GetConsensus().fGncSubsidySchedule);
+    {
+        const auto bmb = NamedParams(*this, "bmbnet");
+        BOOST_CHECK(!bmb->GetConsensus().fGncSubsidySchedule);
+    }
 
     // B1 / B3: main, testnet3, testnet4, signet, bmbnet. Not regtest (§5.2, §14).
     for (const std::string& chain : BmbHalving210000ChainNames()) {
