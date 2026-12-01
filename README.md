@@ -5,6 +5,7 @@ Bitcoin Core를 포크하여 **BMB(BTCMobick) 공개 네트워크**를 로컬에
 
 - 저장소: [https://github.com/choonsik-kim/bitcoin--bmb](https://github.com/choonsik-kim/bitcoin--bmb)
 - 참조 익스플로러 / API: [https://blockchain.mobick.info](https://blockchain.mobick.info), [https://explorer.mobick.info](https://explorer.mobick.info)
+- 3체인 운영 개요: [docs/README-3chains.md](docs/README-3chains.md)
 
 ---
 
@@ -153,7 +154,7 @@ ln -s /mnt/hdd/bmb-data ~/.bitcoin
 
 ### 노드 실행
 
-이 포크의 기본값에서는 bmbnet P2P 포트와 RPC 포트가 모두 8338입니다. 그대로 띄우면 RPC가 8338을 먼저 잡고, P2P가 같은 포트에 실패하며 종료됩니다. **P2P 8338은 온체인 기본 포트이므로 그대로 두고**, 데이터 디렉터리의 `bitcoin.conf`에서 RPC만 8337로 바꿉니다. (`~/.bitcoin` 심볼릭 링크를 쓴 경우 실제 파일은 예를 들어 `/mnt/hdd/bmb-data/bitcoin.conf`입니다.)
+이 포크의 기본값에서는 bmbnet P2P 포트는 8338, RPC 포트는 8337입니다. **P2P 8338은 온체인 기본 포트이므로 그대로 두고**, RPC 기본은 8337입니다. 데이터 디렉터리의 `bitcoin.conf`에서 RPC를 명시할 수도 있습니다. (`~/.bitcoin` 심볼릭 링크를 쓴 경우 실제 파일은 예를 들어 `/mnt/hdd/bmb-data/bitcoin.conf`입니다.)
 
 ```conf
 [bmbnet]
@@ -169,7 +170,7 @@ rpcport=8337
 
 기대한 리스닝 상태: P2P는 `0.0.0.0:8338`(및 `[::]:8338`), RPC는 `127.0.0.1:8337`과 `[::1]:8337`. (온이온 기본 바인딩으로 `127.0.0.1:8339`가 열릴 수 있습니다.)
 
-`quantum_scan.py`를 `--rpc-url`로 실행할 때는 이 conf를 쓰는 환경에서 `http://127.0.0.1:8337/`를 사용하세요. 기본값 8338로 두면 연결되지 않습니다.
+`quantum_scan.py`를 `--rpc-url`로 실행할 때는 이 conf를 쓰는 환경에서 `http://127.0.0.1:8337/`를 사용하세요. P2P 포트 8338로 두면 연결되지 않습니다.
 
 ### 동기화 스크립트
 
@@ -284,7 +285,7 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 | signet | 38333 | 38332 | (signet magic) |
 | testnet4 | 48333 | 48332 | `1c163f28` |
 | regtest | 18444 | 18443 | `fabfb5da` |
-| bmbnet | 8338 | 코드 기본 8338, conf에서 8337 권장 | `1e0b1e0b` |
+| bmbnet | 8338 | 코드 기본 8337 | `1e0b1e0b` |
 | **gncnet** | **18538** | **18537** | **`fb4d4b4f`** |
 
 원 네트워크가 8333 등 비트코인과 같은 포트를 쓴다면 같은 머신에서 비트코인 메인넷과 충돌하므로, 이 복사본은 의도적으로 다른 포트를 씁니다. 공식 매직/포트가 확인되면 코드를 맞출 수 있습니다.
@@ -302,7 +303,7 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 
 ### 난이도 검증 (bmbnet과 같은 방식)
 
-이 저장소에서 bmbnet 로컬 동기화는 `submitblock`이 `ProcessNewBlock(..., check_pow=false)`를 호출해, 헤더의 `nBits`가 `GetNextWorkRequired`와 같은지(`bad-diffbits`)와 블록 해시가 그 난이도 목표를 만족하는지를 검사하지 않습니다. 이 경로는 체인 종류와 무관하게 동작하므로 **gncnet도 같은 `submitblock`으로 0번 블록부터 쌓을 때 난이도 검증이 제외됩니다.**
+이 저장소에서 bmbnet/gncnet의 `submitblock`은 헤더의 `nBits`가 `GetNextWorkRequired`와 같은지(`bad-diffbits`)만 생략하고, 블록 해시가 그 난이도 목표를 만족하는지는 항상 검사합니다(`high-hash`). 이 nBits 대조 생략은 bmbnet과 gncnet에만 적용되며, 기본 체인(플래그 없음)은 nBits 대조와 해시 PoW를 모두 검사합니다.
 
 추가로, `GetNextWorkRequired`의 높이 52,501 이후 BMB ASERT 계산은 합의 플래그 `fBmbASERT`가 켜진 체인(현재는 bmbnet만)에만 적용됩니다. gncnet은 이 플래그가 꺼져 있어, 포크 이전 공유 구간에서는 비트코인 난이도 규칙을 계산합니다. 556,760의 난이도 리셋은 비트코인 DAA와 맞지 않으므로, **P2P로 받는 경로(`check_pow=true`)에서는 여전히 `bad-diffbits`가 날 수 있습니다.** 로컬 복사는 bmbnet과 같이 `submitblock`을 쓰면 됩니다.
 
@@ -328,7 +329,7 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 | 52,501+ | 매 블록 난이도 조정(ASERT 추정) → `bad-diffbits` | `submitblock` → `ProcessNewBlock` 경로에 `check_pow=false` 전파 |
 | 전체 동기화 | IBD 완료 | `initialblockdownload: false` 확인 |
 
-**주의:** 현재 동기화는 submit 경로에서 **난이도(PoW) 검증을 우회**한 결과입니다.  
+**주의:** 현재 bmbnet/gncnet의 `submitblock`은 nBits 대조(`bad-diffbits`)만 생략하고, 해시 PoW(`high-hash`)는 항상 검사합니다. 기본 체인은 둘 다 검사합니다.  
 BMB의 정확한 ASERT(또는 해당 알고리즘) 파라미터가 확정되면 정식 구현으로 교체하는 것이 좋습니다.
 
 ---
@@ -350,7 +351,7 @@ BMB의 정확한 ASERT(또는 해당 알고리즘) 파라미터가 확정되면 
 ```powershell
 python quantum_scan.py `
   --dump C:\Users\hello\AppData\Local\Bitcoin\bmbnet\utxo_h68000.dat `
-  --rpc-url http://127.0.0.1:8338/ `
+  --rpc-url http://127.0.0.1:8337/ `
   --cookie C:\Users\hello\AppData\Local\Bitcoin\bmbnet\.cookie `
   --concurrency 4
 ```
@@ -375,7 +376,7 @@ python quantum_scan.py `
 |------|------|
 | 동기화 | Ubuntu에서 높이 68,706까지 일괄 동기화 완료, IBD 종료 확인 (2026-12-01). tip은 시점에 따라 달라짐 |
 | 데이터 크기 | 체인 약 395MB, 캐시 SQLite는 별도 수백 MB |
-| PoW | submit 경로 우회 중 – 정식 ASERT 등 미구현 |
+| PoW | submitblock: bmbnet/gncnet만 nBits 대조 생략, 해시 PoW는 항상 검사 |
 | 지갑 연결 | Electrum/BlueWallet 등은 BMB용 Electrs 등 별도 서버 필요 |
 
 수치는 노드·시점에 따라 달라지므로 `getblockchaininfo`로 확인하세요.
