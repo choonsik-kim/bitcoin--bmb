@@ -230,6 +230,14 @@ bool PermittedDifficultyTransition(const Consensus::Params& params, int64_t heig
 {
     if (params.fPowAllowMinDifficultyBlocks) return true;
 
+    // BMBNET: after height 52501, ASERT sets nBits every block; do not apply the
+    // Bitcoin 2016-period 4x clamp in this header check.
+    if (params.fBmbASERT && height >= 52501) return true;
+
+    // GNCNET: allow the one-time nBits reset to powLimit compact 0x1d00ffff at the fork height.
+    // Post-fork DAA is unsettled; do not add further nBits-change exceptions here.
+    if (params.fGncSubsidySchedule && height == params.nGncForkHeight && new_nbits == 0x1d00ffff) return true;
+
     if (height % params.DifficultyAdjustmentInterval() == 0) {
         int64_t smallest_timespan = params.nPowTargetTimespan/4;
         int64_t largest_timespan = params.nPowTargetTimespan*4;

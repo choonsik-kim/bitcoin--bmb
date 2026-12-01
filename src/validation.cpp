@@ -1830,7 +1830,17 @@ PackageMempoolAcceptResult ProcessNewPackage(Chainstate& active_chainstate, CTxM
     return result;
 }
 
-CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
+// First height at which the gncnet subsidy schedule is undetermined (next Bitcoin-style
+// halving after the user-specified 840000->3.125 era). Not a confirmed further halving.
+static constexpr int GNC_SUBSIDY_UNDETERMINED_HEIGHT = 1050000;
+
+bool IsGncSubsidyDetermined(int nHeight, const Consensus::Params& params)
+{
+    if (!params.fGncSubsidySchedule) return true;
+    return nHeight < GNC_SUBSIDY_UNDETERMINED_HEIGHT;
+}
+
+static CAmount GetBitcoinBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
     int halvings = nHeight / consensusParams.nSubsidyHalvingInterval;
     // Force block reward to zero when right shift is undefined.
@@ -1841,6 +1851,36 @@ CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
     // Subsidy is cut in half every 210,000 blocks which will occur approximately every 4 years.
     nSubsidy >>= halvings;
     return nSubsidy;
+}
+
+CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
+{
+    if (consensusParams.fGncSubsidySchedule &&
+        nHeight >= consensusParams.nGncForkHeight &&
+        nHeight < GNC_SUBSIDY_UNDETERMINED_HEIGHT) {
+        if (nHeight <= 560999) {
+            return 2000 * COIN; // issuance table
+        }
+        if (nHeight <= 629999) {
+            return 25 * COIN / 2; // 12.5, issuance table
+        }
+        if (nHeight <= 672677) {
+            return 25 * COIN / 4; // 6.25, issuance table
+        }
+        if (nHeight <= 673176) {
+            return 20000 * COIN; // issuance table exception, 499 blocks
+        }
+        if (nHeight <= 839999) {
+            // 673177–791000: table; 791001–839999: user-specified, same 6.25
+            return 25 * COIN / 4;
+        }
+        // 840000–1049999: user-specified halving to 3.125
+        return 25 * COIN / 8;
+    }
+    // Bitcoin schedule (also gncnet pre-fork). For gncnet height >= 1050000 this
+    // return is not a consensus cap: ConnectBlock rejects with
+    // gnc-subsidy-undetermined and must not use this amount as the coinbase limit.
+    return GetBitcoinBlockSubsidy(nHeight, consensusParams);
 }
 
 CoinsViews::CoinsViews(DBParams db_params, CoinsViewOptions options)
@@ -2605,11 +2645,22 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
              Ticks<SecondsDouble>(m_chainman.time_connect),
              Ticks<MillisecondsDouble>(m_chainman.time_connect) / m_chainman.num_blocks_total);
 
-    CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, params.GetConsensus());
-    // BMB: 높이 1은 공공재 발행 예외 (19,687,503.125 BMB)
-    if (block.vtx[0]->GetValueOut() > blockReward && state.IsValid() && pindex->nHeight != 1) {
-        state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cb-amount",
-                      strprintf("coinbase pays too much (actual=%d vs limit=%d)", block.vtx[0]->GetValueOut(), blockReward));
+    const Consensus::Params& consensus_params = params.GetConsensus();
+    // A18: reject undetermined gncnet subsidy before using GetBlockSubsidy as a cap.
+    // Do not early-return here: outstanding script checks still need control->Complete().
+    if (!IsGncSubsidyDetermined(pindex->nHeight, consensus_params)) {
+        if (state.IsValid()) {
+            state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "gnc-subsidy-undetermined",
+                          strprintf("gncnet subsidy is undetermined at height %d", pindex->nHeight));
+        }
+    } else {
+        CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, consensus_params);
+        // Height-1 coinbase overpayment exemption is bmbnet-only (observed 19,687,503.125 BMB).
+        if (block.vtx[0]->GetValueOut() > blockReward && state.IsValid() &&
+            !(consensus_params.fBmbHeight1CoinbaseException && pindex->nHeight == 1)) {
+            state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cb-amount",
+                          strprintf("coinbase pays too much (actual=%d vs limit=%d)", block.vtx[0]->GetValueOut(), blockReward));
+        }
     }
     if (control) {
         auto parallel_result = control->Complete();

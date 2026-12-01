@@ -74,7 +74,7 @@ std::unique_ptr<CBaseChainParams> CreateBaseChainParams(const ArgsManager& args,
     case ChainType::REGTEST:
         return std::make_unique<CBaseChainParams>("regtest", 18443);
     case ChainType::BMBNET:
-        return std::make_unique<CBaseChainParams>("bmbnet", 8338);
+        return std::make_unique<CBaseChainParams>("bmbnet", 8337); // RPC; P2P remains nDefaultPort 8338
     case ChainType::GNCNET:
         // RPC 18537, P2P is nDefaultPort 18538 in chainparams (RPC != P2P).
         return std::make_unique<CBaseChainParams>("gncnet", 18537);

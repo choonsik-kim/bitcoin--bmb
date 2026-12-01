@@ -1107,7 +1107,8 @@ static RPCMethod submitblock()
     bool new_block;
     auto sc = std::make_shared<node::BlockValidationStateCatcher>(block.GetHash());
     CHECK_NONFATAL(chainman.m_options.signals)->RegisterSharedValidationInterface(sc);
-    bool accepted = chainman.ProcessNewBlock(blockptr, /*force_processing=*/true, /*min_pow_checked=*/true, /*new_block=*/&new_block, /*check_pow=*/false);
+    const bool check_pow = !chainman.GetConsensus().fAllowSubmitBlockSkipPoW;
+    bool accepted = chainman.ProcessNewBlock(blockptr, /*force_processing=*/true, /*min_pow_checked=*/true, /*new_block=*/&new_block, check_pow);
     CHECK_NONFATAL(chainman.m_options.signals)->UnregisterSharedValidationInterface(sc);
     if (!new_block && accepted) {
         return "duplicate";

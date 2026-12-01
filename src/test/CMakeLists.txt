@@ -27,6 +27,7 @@ add_executable(test_bitcoin
   blockmanager_tests.cpp
   blockpolicyestimator_tests.cpp
   bloom_tests.cpp
+  bmb_isolation_tests.cpp
   bswap_tests.cpp
   btcsignals_tests.cpp
   caches_tests.cpp
@@ -52,6 +53,7 @@ add_executable(test_bitcoin
   flatfile_tests.cpp
   fs_tests.cpp
   getarg_tests.cpp
+  gncnet_subsidy_tests.cpp
   hash_tests.cpp
   headers_sync_chainwork_tests.cpp
   httpserver_tests.cpp

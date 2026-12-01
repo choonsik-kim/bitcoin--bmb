@@ -123,6 +123,14 @@ struct Params {
     bool fPowNoRetargeting;
     /** BMBNET only: use ASERT difficulty after height 52501. Default false so other chains keep Bitcoin DAA. */
     bool fBmbASERT{false};
+    /** BMBNET only: skip the height-1 coinbase amount cap (bad-cb-amount). Default false. */
+    bool fBmbHeight1CoinbaseException{false};
+    /** If true, submitblock may pass check_pow=false. Default false (Bitcoin-like check). Temporary true on bmbnet/gncnet. */
+    bool fAllowSubmitBlockSkipPoW{false};
+    /** GNCNET only: use the gnc post-fork subsidy schedule. Default false. */
+    bool fGncSubsidySchedule{false};
+    /** First gnc-only height when fGncSubsidySchedule is set (556760 on gncnet). */
+    int nGncForkHeight{0};
     int64_t nPowTargetSpacing;
     int64_t nPowTargetTimespan;
     std::chrono::seconds PowTargetSpacing() const

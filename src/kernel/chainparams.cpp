@@ -259,6 +259,8 @@ public:
         consensus.enforce_BIP94 = false;
         consensus.fPowNoRetargeting = false;
         consensus.fBmbASERT = true;
+        consensus.fBmbHeight1CoinbaseException = true;
+        consensus.fAllowSubmitBlockSkipPoW = true; // temporary default; not a final user-approved rule
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
@@ -383,6 +385,9 @@ public:
         consensus.fPowAllowMinDifficultyBlocks = false;
         consensus.enforce_BIP94 = false;
         consensus.fPowNoRetargeting = false;
+        consensus.fAllowSubmitBlockSkipPoW = true; // provisional: DAA unsettled; local submitblock rebuild
+        consensus.fGncSubsidySchedule = true;
+        consensus.nGncForkHeight = 556760;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;
@@ -393,6 +398,7 @@ public:
         ApplyDeploymentOptions(opts.dep_opts);
 
         // Do not require Bitcoin's current chainwork; this copy is synced locally.
+        // M3: leave assumevalid/minchainwork empty until after local rebuild (do not invent values).
         consensus.nMinimumChainWork = uint256{};
         consensus.defaultAssumeValid = uint256{};
 
