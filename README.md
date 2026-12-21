@@ -1,68 +1,73 @@
 # Bitcoin Core – BMB (BTCMobick) Hardfork
 
-Bitcoin Core를 포크하여 **BMB(BTCMobick) 공개 네트워크**를 로컬에서 풀 노드로 운영하기 위한 프로젝트입니다.  
-`-bmbnet` 매개변수로 독립 체인 노드를 실행합니다.
+**Language:** English | [한국어](./README.ko.md)
 
-- 저장소: [https://github.com/choonsik-kim/bitcoin--bmb](https://github.com/choonsik-kim/bitcoin--bmb)
-- 참조 익스플로러 / API: [https://blockchain.mobick.info](https://blockchain.mobick.info), [https://explorer.mobick.info](https://explorer.mobick.info)
-- 3체인 운영 개요: [docs/README-3chains.md](docs/README-3chains.md)
+This project is a fork of Bitcoin Core for running a local full node of the **BMB (BTCMobick) public network**.
+Use the `-bmbnet` option to run a node of this independent chain.
 
----
-
-## 목표
-
-1. Bitcoin Core에 **BMBNET** 체인 타입 추가
-2. 제네시스·합의 파라미터를 BMB 공개 네트워크와 맞춤
-3. Esplora API에서 블록을 가져와 `submitblock`으로 동기화
-4. 높이 1 특별 발행, 52,501 이후 난이도 전환 등 합의 이슈를 처리해 **전체 동기화** 달성
+- Repository: [https://github.com/choonsik-kim/bitcoin--bmb](https://github.com/choonsik-kim/bitcoin--bmb)
+- Reference explorers / API: [https://blockchain.mobick.info](https://blockchain.mobick.info), [https://explorer.mobick.info](https://explorer.mobick.info)
+- Three-chain operations overview: [docs/README-3chains.md](docs/README-3chains.md) (Korean)
 
 ---
 
-## 네트워크 파라미터 (요약)
+## Goals
 
-| 항목 | 값 |
-|------|-----|
-| 체인 인자 | `-bmbnet` |
-| 매직 바이트 | `0x1e0b1e0b` |
-| P2P 포트 | `8338` |
-| 주소 / 서명 | 비트코인 메인넷과 동일 (P2PKH ver=0, P2SH ver=5, HRP `bc`) |
-| 제네시스 해시 | `000000002f614682...` (공개 네트워크와 일치) |
+1. Add a **BMBNET** chain type to Bitcoin Core
+2. Match the genesis block and consensus parameters to the BMB public network
+3. Fetch blocks from the Esplora API and sync them with `submitblock`
+4. Handle consensus issues such as the special issuance at height 1 and the difficulty change after height 52,501, and achieve a **full sync**
 
-데이터 디렉터리 예:
+---
+
+## Network parameters (summary)
+
+| Item | Value |
+|------|-------|
+| Chain option | `-bmbnet` (same as `-chain=bmbnet`) |
+| Magic bytes | `0x1e0b1e0b` |
+| P2P port | `8338` |
+| RPC port | `8337` (code default) |
+| Address / signature formats | Same as Bitcoin mainnet (P2PKH ver=0, P2SH ver=5, HRP `bc`) |
+| Genesis hash | `000000002f614682...` (matches the public network) |
+
+Example data directories:
 
 ```text
 Windows: %APPDATA%\Bitcoin\bmbnet\
 Linux:   ~/.bitcoin/bmbnet/
 ```
 
----
-
-## 주요 수정 파일
-
-| 파일 | 내용 |
-|------|------|
-| `src/util/chaintype.h` / `.cpp` | `BMBNET` 열거형 및 문자열 매핑 |
-| `src/chainparamsbase.cpp` | `-bmbnet` 매개변수 등록 |
-| `src/kernel/chainparams.cpp` / `.h` | `CBMBParams` (제네시스, 매직, 포트 등) |
-| `src/validation.cpp` / `.h` | 높이 1 코인베이스 예외, `check_pow` 전파 |
-| `src/rpc/mining.cpp` | `submitblock` 경로에서 `check_pow=false` 전달 |
-| `src/pow.cpp` | ASERT 시도 후, 동기화용 PoW 검증 우회로 대체 |
+This tree also contains a second custom chain, `-gncnet` (a local copy of the legacy BTCMobick chain). See [Linux (legacy BTCMobick copy chain)](#linux-legacy-btcmobick-copy-chain) below.
 
 ---
 
-## 빌드 (Windows 예시)
+## Main modified files
 
-요구 사항: Visual Studio 2026(또는 호환 C++ 워크로드), CMake.
+| File | Change |
+|------|--------|
+| `src/util/chaintype.h` / `.cpp` | `BMBNET` enum and string mapping |
+| `src/chainparamsbase.cpp` | Registers the `-bmbnet` option (and `-gncnet`) |
+| `src/kernel/chainparams.cpp` / `.h` | `CBMBParams` (genesis, magic, port, etc.) |
+| `src/validation.cpp` / `.h` | Height-1 coinbase exception, `check_pow` propagation |
+| `src/rpc/mining.cpp` | Passes `check_pow=false` on the `submitblock` path |
+| `src/pow.cpp` | ASERT attempt, later replaced by a PoW-check bypass for syncing |
+
+---
+
+## Build (Windows example)
+
+Requirements: Visual Studio 2026 (or a compatible C++ workload), CMake.
 
 ```powershell
-# 프로젝트 루트에서 (preset 이름은 환경에 맞게)
+# From the project root (adjust the preset name to your environment)
 cmake --preset vs2026
 cmake --build build --config Debug
-# 운영용
+# For production use
 cmake --build build --config Release
 ```
 
-실행 파일 예:
+Example binaries:
 
 ```text
 .\build\bin\Debug\bitcoind.exe
@@ -71,110 +76,110 @@ cmake --build build --config Release
 
 ---
 
-## 노드 실행
+## Running the node
 
 ```powershell
 .\build\bin\Debug\bitcoind.exe -bmbnet
 ```
 
-상태 확인:
+Check status:
 
 ```powershell
 .\build\bin\Debug\bitcoin-cli.exe -bmbnet getblockchaininfo
 ```
 
-**참고:** 개발·동기화 검증 단계에서는 Debug 빌드로도 충분합니다.  
-장시간 상시 운영 시에는 Release 빌드를 권장합니다 (속도·메모리).
+**Note:** A Debug build is enough for development and sync verification.
+For long-running production use, a Release build is recommended (speed and memory).
 
 ---
 
-## 블록 동기화 (`sync_bmb_blocks.py`)
+## Block sync (`sync_bmb_blocks.py`)
 
-[Esplora API](https://blockchain.mobick.info)에서 블록 hex를 받아 로컬 노드에 `submitblock`으로 주입합니다.
+Fetches block hex from the [Esplora API](https://blockchain.mobick.info) and injects it into the local node with `submitblock`.
 
-### 특징
+### Features
 
-- `aiohttp` 세션 재사용, 동시성 제어 (`--concurrency`)
-- SQLite 캐시 (`sync_bmb_blocks_cache.sqlite`)로 재실행 시 API 호출 최소화
-- **시작 높이 자동 결정** (`--start-height` 생략 시)
-  1. 로컬 노드 `getblockcount` + 1
-  2. 실패 시 캐시 DB 최대 height + 1
-  3. 둘 다 없으면 1부터
-- 대용량 블록은 `bitcoin-cli -stdin submitblock` 사용 (명령줄 길이 제한 회피)
+- Reuses an `aiohttp` session, with concurrency control (`--concurrency`)
+- SQLite cache (`sync_bmb_blocks_cache.sqlite`) to minimize API calls on reruns
+- **Automatic start height** (when `--start-height` is omitted)
+  1. Local node `getblockcount` + 1
+  2. If that fails, maximum height in the cache DB + 1
+  3. If neither is available, start from 1
+- Large blocks are submitted with `bitcoin-cli -stdin submitblock` (avoids command-line length limits)
 
-### 사용 예
+### Usage examples
 
 ```powershell
-# 로컬 tip 다음부터 자동 이어받기 (권장)
+# Resume automatically from the block after the local tip (recommended)
 python sync_bmb_blocks.py --bitcoin-cli .\build\bin\Debug\bitcoin-cli.exe --concurrency 5
 
-# 수동 시작 높이
+# Manual start height
 python sync_bmb_blocks.py --bitcoin-cli .\build\bin\Debug\bitcoin-cli.exe --start-height 68278 --concurrency 5
 ```
 
-캐시 파일이 커져도(수백 MB) 정상입니다. 이미 받아 둔 높이의 hex는 API를 다시 치지 않습니다.
+It is normal for the cache file to grow large (hundreds of MB). Block hex for heights already downloaded is not requested from the API again.
 
 ---
 
-## Linux (Ubuntu) 빌드 및 동기화
+## Linux (Ubuntu) build and sync
 
-Ubuntu 26.04에서 확인한 절차입니다. Windows 예시의 `build\bin\Debug\*.exe`와 달리, Linux 실행 파일은 `build/bin/`에 생성됩니다.
+Procedure verified on Ubuntu 26.04. Unlike the Windows example's `build\bin\Debug\*.exe`, Linux binaries are created in `build/bin/`.
 
-### 의존성
+### Dependencies
 
 ```bash
 sudo apt install cmake pkgconf libevent-dev libboost-dev libsqlite3-dev
 ```
 
-기본 CMake는 `ENABLE_IPC=ON`이라 Cap'n Proto가 필요합니다. IPC(멀티프로세스)를 쓰려면 `sudo apt install capnproto libcapnp-dev`를 추가하세요. IPC가 필요 없으면 구성 시 `-DENABLE_IPC=OFF`로 끌 수 있습니다. 이 환경의 성공 빌드는 Cap'n Proto를 설치한 뒤 기본값(`ENABLE_IPC=ON`)으로 진행했습니다.
+The default CMake configuration uses `ENABLE_IPC=ON`, which requires Cap'n Proto. To use IPC (multi-process), also run `sudo apt install capnproto libcapnp-dev`. If you do not need IPC, you can disable it at configure time with `-DENABLE_IPC=OFF`. The successful build on this machine was done with the default (`ENABLE_IPC=ON`) after installing Cap'n Proto.
 
-### 빌드
+### Build
 
 ```bash
 cmake -B build
-# IPC를 쓰지 않을 때: cmake -B build -DENABLE_IPC=OFF
+# If IPC is not used: cmake -B build -DENABLE_IPC=OFF
 cmake --build build -j8
 ```
 
-실행 파일: `build/bin/bitcoind`, `build/bin/bitcoin-cli`
+Binaries: `build/bin/bitcoind`, `build/bin/bitcoin-cli`
 
-### 데이터 디렉터리
+### Data directory
 
-기본 경로는 `~/.bitcoin`이고, bmbnet은 그 아래 `bmbnet/` 하위 폴더를 사용합니다. `-datadir` 없이 실행하는 체인들은 이 기본 경로를 공유합니다.
+The default path is `~/.bitcoin`, and bmbnet uses the `bmbnet/` subdirectory under it. Chains started without `-datadir` share this default path.
 
-데이터를 다른 디스크에 두려면 심볼릭 링크가 단순합니다. `sync_bmb_blocks.py`는 `bitcoin-cli`에 `-datadir`를 넘기지 않으므로, 링크를 쓰면 스크립트를 고치지 않아도 됩니다.
+To keep the data on another disk, a symbolic link is the simplest option. `sync_bmb_blocks.py` does not pass `-datadir` to `bitcoin-cli`, so with a link you do not need to modify the script.
 
 ```bash
-# 예: HDD에 데이터를 두고 기본 경로로 연결
+# Example: keep the data on the HDD and link it to the default path
 mkdir -p /mnt/hdd/bmb-data
 ln -s /mnt/hdd/bmb-data ~/.bitcoin
 ```
 
-`bitcoind -bmbnet -datadir=/mnt/hdd/bmb-data`를 쓸 수도 있습니다. 이 경우 `bitcoin-cli`에도 같은 `-datadir`가 필요합니다.
+You can also use `bitcoind -bmbnet -datadir=/mnt/hdd/bmb-data`. In that case, `bitcoin-cli` needs the same `-datadir`.
 
-### 노드 실행
+### Running the node
 
-이 포크의 기본값에서는 bmbnet P2P 포트는 8338, RPC 포트는 8337입니다. **P2P 8338은 온체인 기본 포트이므로 그대로 두고**, RPC 기본은 8337입니다. 데이터 디렉터리의 `bitcoin.conf`에서 RPC를 명시할 수도 있습니다. (`~/.bitcoin` 심볼릭 링크를 쓴 경우 실제 파일은 예를 들어 `/mnt/hdd/bmb-data/bitcoin.conf`입니다.)
+With this fork's defaults, the bmbnet P2P port is 8338 and the RPC port is 8337. **Keep P2P 8338 as is, since it is the chain's default port**; the RPC default is 8337. You can also set RPC explicitly in `bitcoin.conf` in the data directory. (If you use the `~/.bitcoin` symbolic link, the actual file is, for example, `/mnt/hdd/bmb-data/bitcoin.conf`.)
 
 ```conf
 [bmbnet]
 rpcport=8337
 ```
 
-`bitcoin-cli -bmbnet`과 `sync_bmb_blocks.py`는 포트를 하드코딩하지 않고 같은 conf를 읽으므로 추가 인자가 필요 없습니다. `-listen=0`은 더 이상 필요 없습니다.
+`bitcoin-cli -bmbnet` and `sync_bmb_blocks.py` do not hardcode the port and read the same conf file, so no extra arguments are needed. `-listen=0` is no longer required.
 
 ```bash
 ./build/bin/bitcoind -bmbnet -daemon
 ./build/bin/bitcoin-cli -bmbnet getblockchaininfo
 ```
 
-기대한 리스닝 상태: P2P는 `0.0.0.0:8338`(및 `[::]:8338`), RPC는 `127.0.0.1:8337`과 `[::1]:8337`. (온이온 기본 바인딩으로 `127.0.0.1:8339`가 열릴 수 있습니다.)
+Expected listening state: P2P on `0.0.0.0:8338` (and `[::]:8338`), RPC on `127.0.0.1:8337` and `[::1]:8337`. (`127.0.0.1:8339` may also be open for the default onion binding.)
 
-`quantum_scan.py`를 `--rpc-url`로 실행할 때는 이 conf를 쓰는 환경에서 `http://127.0.0.1:8337/`를 사용하세요. P2P 포트 8338로 두면 연결되지 않습니다.
+When running `quantum_scan.py` with `--rpc-url` in an environment using this conf, use `http://127.0.0.1:8337/`. Pointing it at the P2P port 8338 will not connect.
 
-### 동기화 스크립트
+### Sync script
 
-Ubuntu는 시스템 Python에 `pip` 설치를 막는 경우가 많습니다. 가상환경을 사용하세요.
+Ubuntu often blocks `pip` installs into the system Python. Use a virtual environment.
 
 ```bash
 python3 -m venv ~/ds
@@ -182,17 +187,17 @@ source ~/ds/bin/activate
 pip install aiohttp
 ```
 
-`sync_bmb_blocks_cache.sqlite`는 노드 데이터 폴더가 아니라, 블록 hex를 담은 SQLite 캐시입니다. 다른 컴퓨터에서 이미 받아 둔 파일을 복사해 재사용할 수 있습니다. 다만 캐시만으로는 노드의 chainstate가 채워지지 않습니다.
+`sync_bmb_blocks_cache.sqlite` is not the node data folder; it is a SQLite cache of block hex. You can copy and reuse a cache file already downloaded on another computer. However, the cache alone does not fill the node's chainstate.
 
-시작 높이 (`--start-height` 생략 시):
+Start height (when `--start-height` is omitted):
 
-1. 로컬 노드 `getblockcount` + 1
-2. 노드 조회 실패 시 캐시 DB 최대 높이 + 1
-3. 둘 다 없으면 1부터
+1. Local node `getblockcount` + 1
+2. If querying the node fails, maximum height in the cache DB + 1
+3. If neither is available, start from 1
 
-새 노드(높이 0)에서는 캐시가 가득 있어도 **1부터** 시작합니다. 캐시 끝 높이부터 건너뛰면 부모 블록이 없어 `submitblock`이 실패합니다.
+On a new node (height 0), the script starts from **1** even if the cache is full. If it skipped to the end height of the cache, `submitblock` would fail because the parent blocks are missing.
 
-`--cache-db`의 기본값은 현재 작업 디렉터리의 `sync_bmb_blocks_cache.sqlite`이므로, 경로를 명시하는 것을 권장합니다.
+The default for `--cache-db` is `sync_bmb_blocks_cache.sqlite` in the current working directory, so specifying the path explicitly is recommended.
 
 ```bash
 ~/ds/bin/python sync_bmb_blocks.py \
@@ -201,10 +206,10 @@ pip install aiohttp
   --concurrency 5
 ```
 
-백그라운드 실행 예:
+Background run examples:
 
 ```bash
-# systemd --user (로그아웃하면 내려갈 수 있음)
+# systemd --user (may stop when you log out)
 systemd-run --user --unit=bmb-sync \
   --property=StandardOutput=append:/mnt/hdd/bmb-data/sync.log \
   --property=StandardError=append:/mnt/hdd/bmb-data/sync.log \
@@ -213,86 +218,86 @@ systemd-run --user --unit=bmb-sync \
     --cache-db /mnt/hdd/bmb-data/sync_bmb_blocks_cache.sqlite \
     --concurrency 5
 
-# 또는
+# or
 nohup ~/ds/bin/python sync_bmb_blocks.py \
   --bitcoin-cli ./build/bin/bitcoin-cli \
   --cache-db /mnt/hdd/bmb-data/sync_bmb_blocks_cache.sqlite \
   --concurrency 5 >> /mnt/hdd/bmb-data/sync.log 2>&1 &
 ```
 
-진행 확인 / 중지:
+Check progress / stop:
 
 ```bash
 tail -f /mnt/hdd/bmb-data/sync.log
 ./build/bin/bitcoin-cli -bmbnet getblockcount
-systemctl --user status bmb-sync   # systemd로 띄운 경우
+systemctl --user status bmb-sync   # if started with systemd
 systemctl --user stop bmb-sync
 ./build/bin/bitcoin-cli -bmbnet stop
 ```
 
-Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,334, 1,646–5,000 구간에 553개 공백은 API로 보완)를 사용해 높이 68,706까지 일괄 동기화를 완료했습니다. 체인 데이터 약 395MB, `initialblockdownload: false`. tip은 그 이후 더 늘어날 수 있습니다.
+Example verified on Ubuntu (2026-12-01): using a cache from earlier work (heights 1–68,334, with 553 gaps in the 1,646–5,000 range filled via the API), the bulk sync completed up to height 68,706. Chain data about 395MB, `initialblockdownload: false`. The tip may have grown since then.
 
-### Windows와 Linux 경로 차이
+### Path differences between Windows and Linux
 
-| 항목 | Windows | Linux |
+| Item | Windows | Linux |
 |------|---------|-------|
-| 바이너리 | `.\build\bin\Debug\bitcoind.exe` (또는 Release) | `./build/bin/bitcoind` |
-| 기본 데이터 디렉터리 | `%APPDATA%\Bitcoin\bmbnet\` | `~/.bitcoin/bmbnet/` |
-| 스크립트 | `python sync_bmb_blocks.py --bitcoin-cli .\build\bin\Debug\bitcoin-cli.exe` | venv의 `python`, `--bitcoin-cli ./build/bin/bitcoin-cli` |
+| Binaries | `.\build\bin\Debug\bitcoind.exe` (or Release) | `./build/bin/bitcoind` |
+| Default data directory | `%APPDATA%\Bitcoin\bmbnet\` | `~/.bitcoin/bmbnet/` |
+| Script | `python sync_bmb_blocks.py --bitcoin-cli .\build\bin\Debug\bitcoin-cli.exe` | `python` from the venv, `--bitcoin-cli ./build/bin/bitcoin-cli` |
 
 ---
 
 
-## Linux (구체인 / 레거시 BTCMobick 복사 체인)
+## Linux (legacy BTCMobick copy chain)
 
-비트코인 메인넷 원장에서 갈라진 **레거시 BTCMobick(구체인)** 을 로컬에서 재구성하기 위한 체인 타입입니다.  
-익스플로러: [https://explorer.mobick.info:444](https://explorer.mobick.info:444) (btc-rpc-explorer, 멤풀 없음).
+A chain type for locally reconstructing the **legacy BTCMobick chain**, which split off from the Bitcoin mainnet ledger.
+Explorer: [https://explorer.mobick.info:444](https://explorer.mobick.info:444) (btc-rpc-explorer, no mempool).
 
-뉴베드포드 공개망(`-bmbnet`)과는 별개입니다. 이 체인 타입은 로컬 복사·연구용이며, 시드가 비어 있어 공개 P2P에 자동 접속하지 않습니다.
+It is separate from the New Bedford public network (`-bmbnet`). This chain type is for local copies and research; its seeds are empty, so it does not automatically connect to a public P2P network.
 
-### 확인된 사실 (2026-12-01, explorer.mobick.info:444)
+### Verified facts (2026-12-01, explorer.mobick.info:444)
 
-- 제네시스 해시: `000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f` (비트코인 메인넷과 동일)
-- 제네시스 헤더: `nVersion=1`, merkle `4a5e1e4baab89f3a...`, `nTime=1231006505`, `nBits=0x1d00ffff`, `nNonce=2083236893`. 헤더 double-SHA256으로 위 해시를 직접 재계산해 일치함을 확인했습니다.
-- 높이 1 해시 `00000000839a8e6886ab5951d76f411475428afc90947ee320161bbf18eb6048` 도 비트코인 블록 1과 동일합니다.
-- 높이 556,759 해시 `0000000000000000000df0afc4e31685f7ee206bf210972163bcaf5800748bf5` 는 비트코인 10주년 블록과 동일합니다. 여기까지는 비트코인 원장을 공유합니다.
-- **높이 556,760** 이 첫 독자 블록입니다. 해시 `000000000031e5a024208c82271d3cd38be831d7655fe46173d4f48040e7900b`, `nBits=0x1d00ffff`(난이도 1로 리셋), 트랜잭션 1개. 비트코인 556,760과 다릅니다.
-- 익스플로러 tip (조회 시점): 높이 859,697, 해시 `0000000000000240cadf7b7617b1a253ebe0165e017d9b8b2ee39395775a859b`.
-- 주소 형식: 제네시스 출금 주소가 `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa` 이므로 base58/bech32는 비트코인 메인넷과 같은 것으로 봅니다.
+- Genesis hash: `000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f` (same as Bitcoin mainnet)
+- Genesis header: `nVersion=1`, merkle `4a5e1e4baab89f3a...`, `nTime=1231006505`, `nBits=0x1d00ffff`, `nNonce=2083236893`. The hash above was recomputed directly with double-SHA256 of the header and confirmed to match.
+- The height-1 hash `00000000839a8e6886ab5951d76f411475428afc90947ee320161bbf18eb6048` is also the same as Bitcoin block 1.
+- The height 556,759 hash `0000000000000000000df0afc4e31685f7ee206bf210972163bcaf5800748bf5` is the same as Bitcoin's 10th-anniversary block. Up to this point, the Bitcoin ledger is shared.
+- **Height 556,760** is the first independent block. Hash `000000000031e5a024208c82271d3cd38be831d7655fe46173d4f48040e7900b`, `nBits=0x1d00ffff` (difficulty reset to 1), 1 transaction. It differs from Bitcoin block 556,760.
+- Explorer tip (at the time of lookup): height 859,697, hash `0000000000000240cadf7b7617b1a253ebe0165e017d9b8b2ee39395775a859b`.
+- Address format: since the genesis payout address is `1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa`, base58/bech32 are assumed to be the same as Bitcoin mainnet.
 
-공개 자료(백서·미디어)도 2019-01-03, 높이 556,759에서의 하드포크로 설명합니다. 일부 글은 556,760 이전 UTXO를 입력으로 쓰는 것을 금지한다고 합니다(코드로 검증하지는 못함).
+Public sources (whitepaper, media) also describe it as a hard fork on 2019-01-03 at height 556,759. Some articles say that spending UTXOs created before 556,760 is prohibited (not verified in code).
 
-### 이 복사본에 배정한 값 (공식 값이 아님)
+### Values assigned to this copy (not official values)
 
-원 BTCMobick 소스의 **매직바이트·P2P/RPC 포트는 공개 자료에서 확인하지 못했습니다.** 확인된 기존 체인과 겹치지 않게 로컬 값을 배정했습니다.
+The **magic bytes and P2P/RPC ports** of the original BTCMobick source could not be confirmed from public sources. Local values were assigned so that they do not overlap with known existing chains.
 
-| 항목 | 값 | 비고 |
-|------|-----|------|
-| 체인 이름 / 플래그 | `gncnet` / `-gncnet` | `-chain=gncnet` 와 동일 |
-| 데이터 디렉터리 하위 폴더 | `gncnet/` | 예: `/mnt/hdd/gncnet-data/gncnet/` (`-datadir` 사용 시) |
-| 매직바이트 `pchMessageStart` | `0xfb 0x4d 0x4b 0x4f` | 로컬 배정. 비트코인 `f9beb4d9`, bmbnet `1e0b1e0b` 등과 다름 |
-| P2P 포트 | `18538` | 로컬 배정. 메인 8333, bmbnet 8338, 테스트넷 18333 등과 다름 |
-| RPC 포트 | `18537` | P2P와 다르게 배정 (bmbnet 기본값처럼 충돌하지 않게) |
-| 제네시스 해시 | `000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f` | 확인됨 |
-| 시드 | 없음 (`vSeeds`/`vFixedSeeds` 비움) | 공개망에 잘못 붙지 않도록 |
+| Item | Value | Notes |
+|------|-------|-------|
+| Chain name / flag | `gncnet` / `-gncnet` | Same as `-chain=gncnet` |
+| Data directory subdirectory | `gncnet/` | e.g. `/mnt/hdd/gncnet-data/gncnet/` (when `-datadir` is used) |
+| Magic bytes `pchMessageStart` | `0xfb 0x4d 0x4b 0x4f` | Locally assigned. Different from Bitcoin `f9beb4d9`, bmbnet `1e0b1e0b`, etc. |
+| P2P port | `18538` | Locally assigned. Different from main 8333, bmbnet 8338, testnet 18333, etc. |
+| RPC port | `18537` | Assigned differently from P2P (so they do not collide, as with the bmbnet defaults) |
+| Genesis hash | `000000000019d6689c085ae165831e934ff763ae46a2a6c172b3f1b60a8ce26f` | Verified |
+| Seeds | None (`vSeeds`/`vFixedSeeds` empty) | To avoid accidentally connecting to a public network |
 
-기존 포트와의 비교:
+Comparison with existing ports:
 
-| 체인 | P2P | RPC (기본) | 매직 |
-|------|-----|------------|------|
+| Chain | P2P | RPC (default) | Magic |
+|-------|-----|---------------|-------|
 | Bitcoin main | 8333 | 8332 | `f9beb4d9` |
 | testnet3 | 18333 | 18332 | (testnet magic) |
 | signet | 38333 | 38332 | (signet magic) |
 | testnet4 | 48333 | 48332 | `1c163f28` |
 | regtest | 18444 | 18443 | `fabfb5da` |
-| bmbnet | 8338 | 코드 기본 8337 | `1e0b1e0b` |
+| bmbnet | 8338 | code default 8337 | `1e0b1e0b` |
 | **gncnet** | **18538** | **18537** | **`fb4d4b4f`** |
 
-원 네트워크가 8333 등 비트코인과 같은 포트를 쓴다면 같은 머신에서 비트코인 메인넷과 충돌하므로, 이 복사본은 의도적으로 다른 포트를 씁니다. 공식 매직/포트가 확인되면 코드를 맞출 수 있습니다.
+If the original network uses the same ports as Bitcoin, such as 8333, it would conflict with Bitcoin mainnet on the same machine, so this copy intentionally uses different ports. Once the official magic/ports are confirmed, the code can be aligned with them.
 
-### 실행 예 (bmbnet 노드와 별도 datadir·포트)
+### Run example (separate datadir and ports from the bmbnet node)
 
-실행 중인 `-bmbnet` 노드(`/mnt/hdd/bmb-data`, RPC 8337)를 건드리지 마세요.
+Do not touch the running `-bmbnet` node (`/mnt/hdd/bmb-data`, RPC 8337).
 
 ```bash
 ./build-gncnet/bin/bitcoind -gncnet -datadir=/mnt/hdd/gncnet-data -daemon
@@ -301,52 +306,52 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 ./build-gncnet/bin/bitcoin-cli -gncnet -datadir=/mnt/hdd/gncnet-data stop
 ```
 
-### 난이도 검증 (bmbnet과 같은 방식)
+### Difficulty checks (same approach as bmbnet)
 
-이 저장소에서 bmbnet/gncnet의 `submitblock`은 헤더의 `nBits`가 `GetNextWorkRequired`와 같은지(`bad-diffbits`)만 생략하고, 블록 해시가 그 난이도 목표를 만족하는지는 항상 검사합니다(`high-hash`). 이 nBits 대조 생략은 bmbnet과 gncnet에만 적용되며, 기본 체인(플래그 없음)은 nBits 대조와 해시 PoW를 모두 검사합니다.
+In this repository, `submitblock` on bmbnet/gncnet skips only the check that the header's `nBits` equals `GetNextWorkRequired` (`bad-diffbits`); it always checks that the block hash meets that difficulty target (`high-hash`). This nBits-comparison skip applies only to bmbnet and gncnet; the default chain (no flag) checks both the nBits comparison and hash PoW.
 
-추가로, `GetNextWorkRequired`의 높이 52,501 이후 BMB ASERT 계산은 합의 플래그 `fBmbASERT`가 켜진 체인(현재는 bmbnet만)에만 적용됩니다. gncnet은 이 플래그가 꺼져 있어, 포크 이전 공유 구간에서는 비트코인 난이도 규칙을 계산합니다. 556,760의 난이도 리셋은 비트코인 DAA와 맞지 않으므로, **P2P로 받는 경로(`check_pow=true`)에서는 여전히 `bad-diffbits`가 날 수 있습니다.** 로컬 복사는 bmbnet과 같이 `submitblock`을 쓰면 됩니다.
+In addition, the BMB ASERT calculation in `GetNextWorkRequired` after height 52,501 applies only to chains where the consensus flag `fBmbASERT` is enabled (currently only bmbnet). gncnet has this flag disabled, so in the shared pre-fork range it computes the Bitcoin difficulty rules. The difficulty reset at 556,760 does not match the Bitcoin DAA, so **the path that receives blocks over P2P (`check_pow=true`) can still hit `bad-diffbits`.** For local copies, use `submitblock` as with bmbnet.
 
-### 미확인 · 동기화 시 주의
+### Unverified items and sync caveats
 
-- **공식 매직바이트, 공식 P2P/RPC 포트**: 미확인. 공개되어 있지 않다는 판단에 따라 위 임의값(`fb4d4b4f`, 18538/18537)을 유지합니다.
-- **nMinimumChainWork, 체크포인트**: 미확인(비워 둠).
-- **556,760 이후 난이도 조정 알고리즘**: 미확인. 포크 직후 `nBits`가 `0x1d00ffff`로 리셋된 것만 확인했습니다.
-- **Taproot 등 포크 이후 BIP 활성화 높이**: 미확인. 포크 이전 BIP(34/65/66/CSV/SegWit)는 공유 구간과 맞추기 위해 비트코인 메인넷 높이를 복사했습니다.
-- **556,760 이전 UTXO 사용 금지** 규칙은 구현하지 않았습니다. 역사적 블록에 그런 지출이 없다면 동기화에는 지장이 없을 수 있으나, 새 트랜잭션 정책은 원 네트워크와 다를 수 있습니다.
-- 타임스탬프·블록 크기/가중치·서명 해시 등 난이도 이외의 포크 이후 합의 차이도 공식 소스가 없어 미확인입니다.
-- 구체인 전체 블록 재구성 스크립트는 별도 작업입니다.
-
----
-
-## 동기화 과정에서 해결한 이슈
-
-| 단계 | 문제 | 대응 |
-|------|------|------|
-| 제네시스 | scriptSig 길이·머클루트·해시 불일치 | JSON 기반 코인베이스 수동 구성 후 해시 검증 |
-| 높이 1 | 공공재 목적 대량 발행 → `bad-cb-amount` | `ConnectBlock`에 높이 1 예외 |
-| 대용량 블록 | WinError 206 (명령줄 길이) | `submitblock`에 `-stdin` |
-| 52,501+ | 매 블록 난이도 조정(ASERT 추정) → `bad-diffbits` | `submitblock` → `ProcessNewBlock` 경로에 `check_pow=false` 전파 |
-| 전체 동기화 | IBD 완료 | `initialblockdownload: false` 확인 |
-
-**주의:** 현재 bmbnet/gncnet의 `submitblock`은 nBits 대조(`bad-diffbits`)만 생략하고, 해시 PoW(`high-hash`)는 항상 검사합니다. 기본 체인은 둘 다 검사합니다.  
-BMB의 정확한 ASERT(또는 해당 알고리즘) 파라미터가 확정되면 정식 구현으로 교체하는 것이 좋습니다.
+- **Official magic bytes, official P2P/RPC ports**: unverified. Based on the judgment that they are not published, the arbitrary values above (`fb4d4b4f`, 18538/18537) are kept.
+- **nMinimumChainWork, checkpoints**: unverified (left empty).
+- **Difficulty adjustment algorithm after 556,760**: unverified. Only the reset of `nBits` to `0x1d00ffff` right after the fork was confirmed.
+- **Activation heights of post-fork BIPs such as Taproot**: unverified. Pre-fork BIPs (34/65/66/CSV/SegWit) were copied from Bitcoin mainnet heights to match the shared range.
+- The rule **prohibiting spending of UTXOs created before 556,760** is not implemented. If no historical block contains such a spend, syncing may not be affected, but new transaction policy may differ from the original network.
+- Post-fork consensus differences other than difficulty, such as timestamps, block size/weight, and signature hashes, are also unverified because there is no official source.
+- The script for reconstructing all legacy-chain blocks is a separate task.
 
 ---
 
-## 양자 노출 스캔 (`quantum_scan.py`)
+## Issues resolved during sync
 
-[Wicked Smart Bitcoin – Quantum Exposure](https://wickedsmartbitcoin.com/quantum_exposure) 류의 분석용 도구입니다.  
-**이미 지출된 입력에서 공개키가 드러난 scriptPubKey**를 모은 뒤, `dumptxoutset` UTXO와 매칭하여 아직 남아 있는(노출된) 잔고를 집계합니다.
+| Stage | Problem | Fix |
+|-------|---------|-----|
+| Genesis | scriptSig length, merkle root, and hash mismatch | Built the coinbase manually from JSON, then verified the hash |
+| Height 1 | Large issuance for a public-goods purpose → `bad-cb-amount` | Height-1 exception in `ConnectBlock` |
+| Large blocks | WinError 206 (command-line length) | `-stdin` for `submitblock` |
+| 52,501+ | Per-block difficulty adjustment (presumed ASERT) → `bad-diffbits` | Propagate `check_pow=false` on the `submitblock` → `ProcessNewBlock` path |
+| Full sync | IBD completed | Confirmed `initialblockdownload: false` |
 
-### 준비
+**Note:** Currently, `submitblock` on bmbnet/gncnet skips only the nBits comparison (`bad-diffbits`) and always checks hash PoW (`high-hash`). The default chain checks both.
+Once the exact BMB ASERT (or corresponding algorithm) parameters are confirmed, it would be better to replace this with a proper implementation.
+
+---
+
+## Quantum exposure scan (`quantum_scan.py`)
+
+An analysis tool similar to [Wicked Smart Bitcoin – Quantum Exposure](https://wickedsmartbitcoin.com/quantum_exposure).
+It collects **scriptPubKeys whose public keys were revealed in already-spent inputs**, then matches them against the UTXO set from `dumptxoutset` to total the remaining (exposed) balance.
+
+### Preparation
 
 ```powershell
-# 노드 실행 중 UTXO 스냅샷 (높이 예: 68000)
+# UTXO snapshot while the node is running (example height: 68000)
 .\build\bin\Debug\bitcoin-cli.exe -bmbnet dumptxoutset C:\Users\hello\AppData\Local\Bitcoin\bmbnet\utxo_h68000.dat
 ```
 
-### 실행 (HTTP RPC 권장)
+### Run (HTTP RPC recommended)
 
 ```powershell
 python quantum_scan.py `
@@ -356,57 +361,44 @@ python quantum_scan.py `
   --concurrency 4
 ```
 
-### 동작 요약
+### How it works
 
-1. UTXO 덤프 파싱  
-2. 체인 스캔 (`getblock` verbosity=3) – 중단 후 같은 명령으로 **이어서 재개**  
-3. 매칭 리포트 → `quantum_out/summary.json`, `exposed_utxos.csv`, `exposed_addresses.csv`
+1. Parse the UTXO dump
+2. Scan the chain (`getblock` verbosity=3) – after an interruption, **resume** by running the same command again
+3. Matching report → `quantum_out/summary.json`, `exposed_utxos.csv`, `exposed_addresses.csv`
 
-### 대형 블록
+### Large blocks
 
-일부 블록(예: 높이 4868, 약 700KB·출력 2만개 이상)은 `getblock … 3` JSON이 매우 큽니다.  
-스크립트는 `size ≥ 200KB` 블록을 **단독 처리 + 타임아웃 1800초**로 처리합니다.  
-가능하면 `--rpc-url` + `--cookie` 사용을 권장합니다.
-
----
-
-## 현재 상태 (대화 기준 스냅샷)
-
-| 항목 | 내용 |
-|------|------|
-| 동기화 | Ubuntu에서 높이 68,706까지 일괄 동기화 완료, IBD 종료 확인 (2026-12-01). tip은 시점에 따라 달라짐 |
-| 데이터 크기 | 체인 약 395MB, 캐시 SQLite는 별도 수백 MB |
-| PoW | submitblock: bmbnet/gncnet만 nBits 대조 생략, 해시 PoW는 항상 검사 |
-| 지갑 연결 | Electrum/BlueWallet 등은 BMB용 Electrs 등 별도 서버 필요 |
-
-수치는 노드·시점에 따라 달라지므로 `getblockchaininfo`로 확인하세요.
+Some blocks (e.g. height 4868, about 700KB with more than 20,000 outputs) produce very large `getblock … 3` JSON.
+The script processes blocks with `size ≥ 200KB` **one at a time, with a 1800-second timeout**.
+Using `--rpc-url` + `--cookie` is recommended where possible.
 
 ---
 
-## 알려진 한계 · 다음 단계
+## Known limitations and next steps
 
-- [ ] BMB 난이도 조정(ASERT 등) 파라미터 확정 후 `pow` 정식 구현, `check_pow` 우회 제거  
-- [ ] Electrs 등 라이트 클라이언트용 서버를 BMB에 맞게 구성  
-- [ ] 새 블록 폴링으로 `sync_bmb_blocks.py` 주기 실행 (상시 팔로잉)  
-- [ ] Release 빌드 + 백그라운드/서비스 운영  
-- [ ] 양자 노출 리포트 고도화 (카테고리·주소 단위 대시보드 등)
-
----
-
-## 라이선스 · 면책
-
-Bitcoin Core 포크 기반이며, 원 프로젝트 라이선스(MIT 등)를 따릅니다.  
-이 저장소의 설명과 스크립트는 **연구·학습·자체 노드 운영** 목적입니다.  
-공개 BMB 네트워크 규칙과 로컬 포크 구현이 다를 수 있으니, 합의·자산 관련 결정은 스스로 검증하세요.
+- [ ] Once the BMB difficulty adjustment (ASERT etc.) parameters are confirmed, implement `pow` properly and remove the `check_pow` bypass
+- [ ] Set up a light-client server such as Electrs for BMB
+- [ ] Run `sync_bmb_blocks.py` periodically by polling for new blocks (continuous following)
+- [ ] Release build + background/service operation
+- [ ] Improve the quantum exposure report (category/address-level dashboard, etc.)
 
 ---
 
-## 참고 링크
+## License and disclaimer
 
-- 저장소: https://github.com/choonsik-kim/bitcoin--bmb  
-- BMB API: https://blockchain.mobick.info  
-- 익스플로러: https://explorer.mobick.info  
-- 양자 노출 참고: https://wickedsmartbitcoin.com/quantum_exposure  
+Based on a fork of Bitcoin Core, and follows the original project's license (MIT, etc.).
+The documentation and scripts in this repository are for **research, learning, and running your own node**.
+The public BMB network rules may differ from this local fork's implementation, so verify consensus- and asset-related decisions yourself.
+
+---
+
+## Reference links
+
+- Repository: https://github.com/choonsik-kim/bitcoin--bmb
+- BMB API: https://blockchain.mobick.info
+- Explorer: https://explorer.mobick.info
+- Quantum exposure reference: https://wickedsmartbitcoin.com/quantum_exposure
 
 =====================================
 Bitcoin Core integration/staging tree
