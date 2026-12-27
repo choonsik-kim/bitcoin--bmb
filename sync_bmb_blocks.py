@@ -34,6 +34,7 @@ DEFAULT_RETRIES = 3
 DEFAULT_RETRY_DELAY = 2.0
 DEFAULT_CONCURRENCY = 5
 DEFAULT_CACHE_DB = "sync_bmb_blocks_cache.sqlite"
+DEFAULT_MAX_REORG_DEPTH = 50
 
 
 def log(msg):
@@ -75,6 +76,18 @@ class BlockCache:
         if row is None or row[0] is None:
             return None
         return int(row[0])
+
+    def delete(self, height):
+        """해당 높이의 캐시 항목을 삭제한다. 삭제된 행 수를 반환."""
+        cur = self.conn.execute("DELETE FROM blocks WHERE height = ?", (height,))
+        self.conn.commit()
+        return cur.rowcount
+
+    def delete_above(self, height):
+        """height보다 높은 캐시 항목을 모두 삭제한다. 삭제된 행 수를 반환."""
+        cur = self.conn.execute("DELETE FROM blocks WHERE height > ?", (height,))
+        self.conn.commit()
+        return cur.rowcount
 
     def close(self):
         self.conn.close()
@@ -168,17 +181,156 @@ def get_local_tip_height(bitcoin_cli, chain, timeout=DEFAULT_TIMEOUT):
     return int((proc.stdout or "").strip())
 
 
+def run_bitcoin_cli(bitcoin_cli, chain, args, timeout=DEFAULT_TIMEOUT):
+    """bitcoin-cli 명령을 실행하고 stdout(strip)을 반환한다."""
+    cmd = [bitcoin_cli, f"-{chain}"] + list(args)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as e:
+        raise RuntimeError(f"{args[0]} 타임아웃") from e
+    if proc.returncode != 0:
+        raise RuntimeError(f"bitcoin-cli 오류: {proc.stderr or proc.stdout}")
+    return (proc.stdout or "").strip()
+
+
+def get_local_block_hash(bitcoin_cli, chain, height):
+    return run_bitcoin_cli(bitcoin_cli, chain, ["getblockhash", str(height)])
+
+
+def is_block_hash(text):
+    return isinstance(text, str) and len(text) == 64 and all(c in "0123456789abcdefABCDEF" for c in text)
+
+
+async def check_and_recover_reorg(session, args, cache, local_tip):
+    """로컬 tip 해시와 익스플로러 해시를 비교해, 다르면 공통 조상까지 되돌린다.
+
+    반환값: (상태, 복구 후 로컬 높이)
+      상태: "ok"(일치/검사 생략), "recovered"(복구 완료), "abort"(안전하게 중단해야 함)
+    재구성이 없으면 아무 출력도 하지 않는다.
+    """
+    cli, chain, api_base = args.bitcoin_cli, args.chain, args.api_base
+    max_depth = args.max_reorg_depth
+
+    try:
+        local_tip_hash = get_local_block_hash(cli, chain, local_tip)
+        api_tip_hash = await get_block_hash(session, api_base, local_tip)
+    except Exception as e:
+        log(f"[경고] 재구성 검사 생략 (해시 조회 실패): {e}")
+        return "ok", local_tip
+
+    if not is_block_hash(api_tip_hash):
+        log(f"[경고] 재구성 검사 생략 (익스플로러 응답이 블록 해시가 아님): {api_tip_hash[:80]!r}")
+        return "ok", local_tip
+
+    if local_tip_hash.lower() == api_tip_hash.lower():
+        return "ok", local_tip
+
+    diverged_local = local_tip_hash
+    diverged_api = api_tip_hash
+
+    # 공통 조상 탐색 (최대 max_depth 블록 뒤로)
+    ancestor = None
+    lowest = max(0, local_tip - max_depth)
+    for h in range(local_tip - 1, lowest - 1, -1):
+        try:
+            lh = get_local_block_hash(cli, chain, h)
+            ah = await get_block_hash(session, api_base, h)
+        except Exception as e:
+            log(f"[오류] 재구성 복구 중단: 높이 {h} 해시 조회 실패: {e} (체인 변경 없음)")
+            return "abort", local_tip
+        if not is_block_hash(ah):
+            log(f"[오류] 재구성 복구 중단: 높이 {h} 익스플로러 응답이 블록 해시가 아님: {ah[:80]!r} (체인 변경 없음)")
+            return "abort", local_tip
+        if lh.lower() == ah.lower():
+            ancestor = h
+            break
+
+    if ancestor is None:
+        log(
+            f"[오류] 재구성 감지: 로컬 tip {local_tip} 해시가 익스플로러와 다르지만, "
+            f"--max-reorg-depth={max_depth} 범위 안에서 공통 조상을 찾지 못했습니다. "
+            f"익스플로러 이상일 수 있어 체인을 변경하지 않고 중단합니다."
+        )
+        log(f"       로컬 고아 후보: {diverged_local}")
+        log(f"       익스플로러 해시: {diverged_api}")
+        return "abort", local_tip
+
+    try:
+        orphan_hash = get_local_block_hash(cli, chain, ancestor + 1)
+    except Exception as e:
+        log(f"[오류] 재구성 복구 중단: 높이 {ancestor + 1} 로컬 해시 조회 실패: {e}")
+        return "abort", local_tip
+
+    log("[경고] ===== 체인 재구성(고아 블록) 감지 =====")
+    log(f"[경고] 분기 높이: {ancestor + 1} (로컬 tip {local_tip})")
+    log(f"[경고] 로컬 고아 블록 해시: {orphan_hash}")
+    if ancestor + 1 == local_tip:
+        log(f"[경고] 익스플로러 정식 블록 해시: {diverged_api}")
+    else:
+        log(f"[경고] 로컬 tip {local_tip} 해시: {diverged_local} / 익스플로러: {diverged_api}")
+    log(f"[경고] 공통 조상 높이: {ancestor}")
+
+    try:
+        run_bitcoin_cli(cli, chain, ["invalidateblock", orphan_hash], timeout=max(DEFAULT_TIMEOUT, 300))
+        new_tip = get_local_tip_height(cli, chain)
+    except Exception as e:
+        log(f"[오류] 재구성 복구 실패: invalidateblock 오류: {e}")
+        return "abort", local_tip
+
+    if new_tip != ancestor:
+        log(f"[오류] 재구성 복구 실패: 무효화 후 로컬 높이 {new_tip} != 공통 조상 {ancestor}. 중단합니다.")
+        return "abort", new_tip
+
+    removed = cache.delete_above(ancestor)
+    log(f"[경고] 고아 블록 {orphan_hash[:16]}... 무효화 완료 → 로컬 높이 {new_tip}")
+    log(f"[경고] 캐시 DB에서 높이 {ancestor} 초과 항목 {removed}건 삭제 (정식 체인에서 다시 받음)")
+    return "recovered", new_tip
+
+
 async def fetch_block(session, api_base, height, semaphore, cache):
-    """캐시 우선 조회. 없으면 API에서 가져와 캐시에 저장."""
+    """캐시 우선 조회. 없으면 API에서 가져와 캐시에 저장.
+
+    반환: (block_hash, block_hex, from_cache)
+    """
     cached = cache.get(height)
     if cached is not None:
-        return cached
+        return cached[0], cached[1], True
 
     async with semaphore:
         block_hash = await get_block_hash(session, api_base, height)
         block_hex = await get_block_hex(session, api_base, block_hash)
     cache.put(height, block_hash, block_hex)
+    return block_hash, block_hex, False
+
+
+async def fetch_block_fresh(session, api_base, height, semaphore, cache):
+    """캐시를 무시하고 익스플로러에서 현재 정식 블록을 받아 캐시에 저장한다."""
+    async with semaphore:
+        block_hash = await get_block_hash(session, api_base, height)
+        block_hex = await get_block_hex(session, api_base, block_hash)
+    cache.put(height, block_hash, block_hex)
     return block_hash, block_hex
+
+
+async def refresh_stale_cached_block(session, api_base, height, semaphore, cache, block_hash, prefix):
+    """캐시에서 온 블록의 해시가 익스플로러 현재 해시와 다르면 캐시를 버리고 다시 받는다.
+
+    반환: (block_hash, block_hex 또는 None, from_cache, refreshed)
+    """
+    try:
+        api_hash = await get_block_hash(session, api_base, height)
+    except Exception as e:
+        log(f"{prefix} [경고] 캐시 검증용 익스플로러 해시 조회 실패, 캐시 사용: {e}")
+        return block_hash, None, True, False
+    if not is_block_hash(api_hash) or api_hash.lower() == block_hash.lower():
+        return block_hash, None, True, False
+    log(
+        f"{prefix} [경고] 오래된 캐시 감지: 캐시 해시 {block_hash[:16]}... != "
+        f"익스플로러 해시 {api_hash[:16]}... → 캐시 삭제 후 다시 받음"
+    )
+    cache.delete(height)
+    new_hash, new_hex = await fetch_block_fresh(session, api_base, height, semaphore, cache)
+    return new_hash, new_hex, False, True
 
 
 async def run(args):
@@ -202,9 +354,14 @@ async def run(args):
             return 1
 
         # 시작 높이 결정
+        local_tip = None
         if args.start_height is not None:
             start = max(1, args.start_height)
             log(f"[정보] 수동 지정 시작 높이: {start}")
+            try:
+                local_tip = get_local_tip_height(args.bitcoin_cli, args.chain)
+            except Exception as e:
+                log(f"[경고] 로컬 노드 높이 조회 실패: {e}")
         else:
             start = None
 
@@ -216,6 +373,17 @@ async def run(args):
             except Exception as e:
                 log(f"[경고] 로컬 노드 높이 조회 실패: {e}")
 
+        # 재구성(고아 블록) 검사: 로컬 tip 해시 vs 익스플로러 해시
+        if local_tip is not None and local_tip > 0:
+            status, local_tip = await check_and_recover_reorg(session, args, cache, local_tip)
+            if status == "abort":
+                cache.close()
+                return 3
+            if status == "recovered" and start > local_tip + 1:
+                start = local_tip + 1
+                log(f"[정보] 재구성 복구 후 시작 높이: {start}")
+
+        if args.start_height is None:
             # 2순위: 캐시 DB 최대 높이
             if start is None:
                 cache_max = cache.max_height()
@@ -249,8 +417,25 @@ async def run(args):
             for height, task in zip(heights, tasks):
                 prefix = f"[{height}/{end}]"
                 try:
-                    block_hash, block_hex = await task
+                    block_hash, block_hex, from_cache = await task
+                    retried = False
+                    if from_cache:
+                        block_hash, fresh_hex, from_cache, retried = await refresh_stale_cached_block(
+                            session, args.api_base, height, semaphore, cache, block_hash, prefix
+                        )
+                        if fresh_hex is not None:
+                            block_hex = fresh_hex
                     result = submit_block(args.bitcoin_cli, args.chain, block_hex)
+                    if result == "prev-blk-not-found" and from_cache and not retried:
+                        log(
+                            f"{prefix} [경고] 오래된 캐시 의심 (prev-blk-not-found, 캐시 해시 "
+                            f"{block_hash[:16]}...) → 캐시 삭제 후 익스플로러에서 다시 받아 1회 재시도"
+                        )
+                        cache.delete(height)
+                        block_hash, block_hex = await fetch_block_fresh(
+                            session, args.api_base, height, semaphore, cache
+                        )
+                        result = submit_block(args.bitcoin_cli, args.chain, block_hex)
                     if result == "":
                         submitted += 1
                         log(f"{prefix} OK  {block_hash[:16]}...")
@@ -299,6 +484,15 @@ def main():
         type=int,
         default=DEFAULT_CONCURRENCY,
         help=f"동시 API 요청 수 (기본: {DEFAULT_CONCURRENCY})",
+    )
+    parser.add_argument(
+        "--max-reorg-depth",
+        type=int,
+        default=DEFAULT_MAX_REORG_DEPTH,
+        help=(
+            "재구성 복구 시 공통 조상을 찾기 위해 뒤로 확인할 최대 블록 수 "
+            f"(기본: {DEFAULT_MAX_REORG_DEPTH}, 초과 시 체인을 변경하지 않고 중단)"
+        ),
     )
     parser.add_argument(
         "--cache-db",
