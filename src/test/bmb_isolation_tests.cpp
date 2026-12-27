@@ -64,10 +64,9 @@ BOOST_AUTO_TEST_CASE(flag_matrix_asert_height1_subsidy)
     BOOST_CHECK(bp.fBmbASERT);
     BOOST_CHECK(bp.fBmbHeight1CoinbaseException);
     BOOST_CHECK(!bp.fGncSubsidySchedule);
-    // §13.5 / §15 (A): 춘식 결정 — true. Meaning is bad-diffbits skip only;
-    // hash PoW stays checked (E2b). Flag may be renamed to
-    // fAllowSubmitBlockSkipDiffBits; if so, adjust this identifier only.
-    BOOST_CHECK(bp.fAllowSubmitBlockSkipPoW);
+    // Stage 2: bmbnet submitblock checks nBits/DAA (check_pow=true).
+    BOOST_CHECK(!bp.fAllowSubmitBlockSkipPoW);
+    BOOST_CHECK(bp.fBmbSubsidySchedule);
 
     const auto& gp = gnc->GetConsensus();
     BOOST_CHECK(!gp.fBmbASERT);

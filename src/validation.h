@@ -104,6 +104,9 @@ extern const std::vector<std::string> CHECKLEVEL_DOC;
 
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams);
 bool IsGncSubsidyDetermined(int nHeight, const Consensus::Params& params);
+/** Coinbase output limit (subsidy + nFees) for a block at nHeight.
+ *  bmbnet height 1 only: nFees + 19,687,503.125 BMB. Otherwise nFees + GetBlockSubsidy(). */
+CAmount GetBmbCoinbaseRewardLimit(int nHeight, CAmount nFees, const Consensus::Params& consensusParams);
 
 bool FatalError(kernel::Notifications& notifications, BlockValidationState& state, const bilingual_str& message);
 

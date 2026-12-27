@@ -150,8 +150,13 @@ BOOST_AUTO_TEST_CASE(e1b_e2a_claimed_diff1_differs_from_required)
     for (const char* chain : {"gncnet", "bmbnet"}) {
         const auto holder = NamedParams(*this, chain);
         const auto& p = holder->GetConsensus();
-        BOOST_CHECK_MESSAGE(p.fAllowSubmitBlockSkipPoW,
-                            std::string(chain) + " E2a: skip flag true (bad-diffbits only)");
+        if (std::string(chain) == "bmbnet") {
+            // Stage 2: bmbnet no longer skips the nBits/DAA check.
+            BOOST_CHECK_MESSAGE(!p.fAllowSubmitBlockSkipPoW, "bmbnet E2a: skip flag false (bad-diffbits checked)");
+        } else {
+            BOOST_CHECK_MESSAGE(p.fAllowSubmitBlockSkipPoW,
+                                std::string(chain) + " E2a: skip flag true (bad-diffbits only)");
+        }
 
         CBlockIndex last;
         last.nHeight = 100;

@@ -7,6 +7,7 @@
 
 #include <arith_uint256.h>
 #include <chain.h>
+#include <cstdlib>
 #include <primitives/block.h>
 #include <uint256.h>
 #include <util/check.h>
@@ -21,9 +22,9 @@ static constexpr uint32_t BMB_ASERT_ANCHOR_BITS = 0x1a01a53d;
 static constexpr int64_t BMB_ASERT_HALF_LIFE = 172800; // 2 days
 static constexpr int64_t BMB_ASERT_TARGET_SPACING = 600; // 10 minutes
 
-// BMB: Bitcoin ABC의 aserti32d.cpp CalculateASERT()를 그대로 포팅한 순수 ASERT 계산.
-// next_target = refTarget * 2^((nTimeDiff - nHeightDiff * nPowTargetSpacing) / nHalfLife)
-// 부동소수점을 사용하지 않고, 2^exponent 를 정수 다항식 근사로 계산한다.
+// BMB: Bitcoin ABC의 aserti3-2d CalculateASERT()를 그대로 옮긴 순수 ASERT 계산.
+// next_target = refTarget * 2^((nTimeDiff - nPowTargetSpacing * (nHeightDiff + 1)) / nHalfLife)
+// 부동소수점을 사용하지 않고, 2^x 를 정수 3차 다항식으로 근사한다.
 // ASERT는 클램프 없이 지수적으로 난이도를 조정하며, powLimit으로만 상한을 둔다.
 arith_uint256 CalculateASERT(const arith_uint256 &refTarget,
                              const int64_t nPowTargetSpacing,
@@ -32,85 +33,76 @@ arith_uint256 CalculateASERT(const arith_uint256 &refTarget,
                              const arith_uint256 &powLimit,
                              const int64_t nHalfLife)
 {
-    // Input target must be in range (0, powLimit]
-    assert(refTarget > arith_uint256{0});
-    assert(refTarget <= powLimit);
-    // Height difference must be non-negative
+    // Input target must never be zero nor exceed powLimit.
+    assert(refTarget > 0 && refTarget <= powLimit);
+
+    // We need some leading zero bits in powLimit in order to have room to handle
+    // overflows easily. 32 leading zero bits is more than enough.
+    assert((powLimit >> 224) == 0);
+
+    // Height diff should NOT be negative.
     assert(nHeightDiff >= 0);
 
-    // exponent = (nTimeDiff - nHeightDiff * nPowTargetSpacing) / nHalfLife
-    // Compute the numerator first (may be negative).
-    const int64_t nExponentNumerator = nTimeDiff - nHeightDiff * nPowTargetSpacing;
+    // Ultimately, we want to approximate the following ASERT formula, using only integer (fixed-point) math:
+    //     new_target = old_target * 2^((blocks_time - IDEAL_BLOCK_TIME * (height_diff + 1)) / nHalfLife)
 
-    // We compute 2^(nExponentNumerator / nHalfLife) using a fixed-point
-    // representation with 16 fractional bits, following Bitcoin ABC's
-    // aserti32d.cpp integer polynomial approximation.
-    //
-    // Let x = nExponentNumerator / nHalfLife. We split x into integer part
-    // and fractional part, then compute 2^fraction via a polynomial.
-    constexpr int64_t SHIFT = 16;
-    constexpr int64_t ONE = int64_t{1} << SHIFT;
+    // First, we'll calculate the exponent:
+    assert(llabs(nTimeDiff - nPowTargetSpacing * nHeightDiff) < (1ll << (63 - 16)));
+    const int64_t exponent = ((nTimeDiff - nPowTargetSpacing * (nHeightDiff + 1)) * 65536) / nHalfLife;
 
-    // Convert exponent to SHIFT-scaled fixed point, splitting sign to avoid
-    // overflow in the multiplication.
-    int64_t nExponentScaled;
-    if (nExponentNumerator >= 0) {
-        nExponentScaled = (nExponentNumerator / nHalfLife) * ONE
-                        + ((nExponentNumerator % nHalfLife) * ONE) / nHalfLife;
+    // Next, we use the 2^x = 2 * 2^(x-1) identity to shift our exponent into the [0, 1) interval.
+    // The truncated exponent tells us how many shifts we need to do
+    // Note1: This needs to be a right shift. Right shift rounds downward (floored division),
+    //        whereas integer division in C++ rounds towards zero (truncated division).
+    // Note2: This algorithm uses arithmetic shifts of negative numbers. This
+    //        is unspecified but very common behavior for C++ compilers before
+    //        C++20, and standard with C++20. We must check this behavior e.g.
+    //        using static_assert.
+    static_assert(int64_t(-1) >> 1 == int64_t(-1),
+                  "ASERT algorithm needs arithmetic shift support");
+
+    // First decompose exponent into 'integer' and 'fractional' parts:
+    int64_t shifts = exponent >> 16;
+    const uint16_t frac = uint16_t(exponent);
+    assert(exponent == (shifts * 65536) + frac);
+
+    // multiply target by 65536 * 2^(fractional part)
+    // 2^x ~= (1 + 0.695502049*x + 0.2262698*x**2 + 0.0782318*x**3) for 0 <= x < 1
+    // Error versus actual 2^x is less than 0.013%.
+    const uint32_t factor = 65536 + ((
+        + 195766423245049ull * frac
+        + 971821376ull * frac * frac
+        + 5127ull * frac * frac * frac
+        + (1ull << 47)
+        ) >> 48);
+    // this is always < 2^241 since refTarget < 2^224
+    arith_uint256 nextTarget = refTarget * factor;
+
+    // multiply by 2^(integer part) / 65536
+    shifts -= 16;
+    if (shifts <= 0) {
+        nextTarget >>= -shifts;
     } else {
-        const int64_t nAbs = -nExponentNumerator;
-        nExponentScaled = -((nAbs / nHalfLife) * ONE
-                          + ((nAbs % nHalfLife) * ONE) / nHalfLife);
-    }
-
-    // Split into integer and fractional parts (fraction in [0, ONE)).
-    int64_t nIntegerPart = nExponentScaled / ONE;
-    int64_t nFractionPart = nExponentScaled % ONE;
-    if (nFractionPart < 0) {
-        nFractionPart += ONE;
-        nIntegerPart -= 1;
-    }
-
-    // 2^fraction = e^(fraction * ln2)
-    // ln2 ≈ 0.6931471805599453, scaled by ONE: 45426
-    constexpr int64_t LN2_SCALED = 45426;
-    const int64_t t = (nFractionPart * LN2_SCALED) / ONE;
-
-    // e^t ≈ 1 + t + t^2/2 + t^3/6 + t^4/24 (t < ln2 < 1)
-    const int64_t t2 = (t * t) / ONE;
-    const int64_t t3 = (t2 * t) / ONE;
-    const int64_t t4 = (t3 * t) / ONE;
-    const int64_t exp_t = ONE + t + t2 / 2 + t3 / 6 + t4 / 24;
-
-    // next_target = refTarget * 2^nIntegerPart * 2^fraction
-    arith_uint256 next_target = refTarget;
-
-    // Apply 2^nIntegerPart via shifts, clamping to powLimit.
-    if (nIntegerPart >= 0) {
-        for (int64_t i = 0; i < nIntegerPart; ++i) {
-            next_target <<= 1;
-            if (next_target > powLimit) {
-                next_target = powLimit;
-                break;
-            }
-        }
-    } else {
-        for (int64_t i = 0; i < -nIntegerPart; ++i) {
-            next_target >>= 1;
-            if (next_target == 0) break;
+        // Detect overflow that would discard high bits
+        const auto nextTargetShifted = nextTarget << shifts;
+        if ((nextTargetShifted >> shifts) != nextTarget) {
+            // If we had wider integers, the final value of nextTarget would
+            // be >= 2^256 so it would have just ended up as powLimit anyway.
+            nextTarget = powLimit;
+        } else {
+            // Shifting produced no overflow, can assign value
+            nextTarget = nextTargetShifted;
         }
     }
 
-    // Apply 2^fraction (exp_t is ONE-scaled).
-    next_target *= (uint64_t)exp_t;
-    next_target /= (uint64_t)ONE;
+    if (nextTarget == 0) {
+        // 0 is not a valid target, but 1 is.
+        nextTarget = arith_uint256(1);
+    } else if (nextTarget > powLimit) {
+        nextTarget = powLimit;
+    }
 
-    if (next_target > powLimit)
-        next_target = powLimit;
-    if (next_target == 0)
-        next_target = 1;
-
-    return next_target;
+    return nextTarget;
 }
 
 // BMB: 52,501 블록 이후 매 블록마다 호출되는 ASERT 난이도 계산.

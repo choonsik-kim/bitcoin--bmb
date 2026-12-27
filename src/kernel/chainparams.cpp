@@ -260,7 +260,8 @@ public:
         consensus.fPowNoRetargeting = false;
         consensus.fBmbASERT = true;
         consensus.fBmbHeight1CoinbaseException = true;
-        consensus.fAllowSubmitBlockSkipPoW = true; // temporary default; not a final user-approved rule
+        consensus.fBmbSubsidySchedule = true;
+        consensus.fAllowSubmitBlockSkipPoW = false; // bmbnet checks nBits/DAA on submitblock (bad-diffbits)
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = Consensus::BIP9Deployment::NEVER_ACTIVE;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nTimeout = Consensus::BIP9Deployment::NO_TIMEOUT;

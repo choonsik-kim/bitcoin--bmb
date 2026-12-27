@@ -46,9 +46,9 @@ Linux:   ~/.bitcoin/bmbnet/
 | `src/util/chaintype.h` / `.cpp` | `BMBNET` 열거형 및 문자열 매핑 |
 | `src/chainparamsbase.cpp` | `-bmbnet` 매개변수 등록 |
 | `src/kernel/chainparams.cpp` / `.h` | `CBMBParams` (제네시스, 매직, 포트 등) |
-| `src/validation.cpp` / `.h` | 높이 1 코인베이스 예외, `check_pow` 전파 |
-| `src/rpc/mining.cpp` | `submitblock` 경로에서 `check_pow=false` 전달 |
-| `src/pow.cpp` | ASERT 시도 후, 동기화용 PoW 검증 우회로 대체 |
+| `src/validation.cpp` / `.h` | 높이 1 코인베이스 상한(19,687,503.125 BMB + 수수료), bmbnet 3.125 BMB 반감 보조금, `check_pow` 전파 |
+| `src/rpc/mining.cpp` | `submitblock` 경로의 `check_pow`를 `fAllowSubmitBlockSkipPoW`에 따라 결정 (bmbnet은 `false`이므로 `nBits`/DAA 검사) |
+| `src/pow.cpp` | 높이 52,501부터 bmbnet에 Bitcoin ABC `aserti3-2d` ASERT 정확 구현 |
 
 ---
 
@@ -303,11 +303,11 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 ./build-gncnet/bin/bitcoin-cli -gncnet -datadir=/mnt/hdd/gncnet-data stop
 ```
 
-### 난이도 검증 (bmbnet과 같은 방식)
+### 난이도 검증
 
-이 저장소에서 bmbnet/gncnet의 `submitblock`은 헤더의 `nBits`가 `GetNextWorkRequired`와 같은지(`bad-diffbits`)만 생략하고, 블록 해시가 그 난이도 목표를 만족하는지는 항상 검사합니다(`high-hash`). 이 nBits 대조 생략은 bmbnet과 gncnet에만 적용되며, 기본 체인(플래그 없음)은 nBits 대조와 해시 PoW를 모두 검사합니다.
+이 저장소에서 gncnet의 `submitblock`은 헤더의 `nBits`가 `GetNextWorkRequired`와 같은지(`bad-diffbits`)만 생략하고, 블록 해시가 그 난이도 목표를 만족하는지는 항상 검사합니다(`high-hash`). 이 nBits 대조 생략은 이제 gncnet에만 적용됩니다. bmbnet은 `fAllowSubmitBlockSkipPoW = false`이므로 `submitblock`에서도 nBits 대조와 해시 PoW를 모두 검사하며, 기본 체인(플래그 없음)도 둘 다 검사합니다.
 
-추가로, `GetNextWorkRequired`의 높이 52,501 이후 BMB ASERT 계산은 합의 플래그 `fBmbASERT`가 켜진 체인(현재는 bmbnet만)에만 적용됩니다. gncnet은 이 플래그가 꺼져 있어, 포크 이전 공유 구간에서는 비트코인 난이도 규칙을 계산합니다. 556,760의 난이도 리셋은 비트코인 DAA와 맞지 않으므로, **P2P로 받는 경로(`check_pow=true`)에서는 여전히 `bad-diffbits`가 날 수 있습니다.** 로컬 복사는 bmbnet과 같이 `submitblock`을 쓰면 됩니다.
+추가로, `GetNextWorkRequired`의 높이 52,501 이후 BMB ASERT 계산은 합의 플래그 `fBmbASERT`가 켜진 체인(현재는 bmbnet만)에만 적용됩니다. gncnet은 이 플래그가 꺼져 있어, 포크 이전 공유 구간에서는 비트코인 난이도 규칙을 계산합니다. 556,760의 난이도 리셋은 비트코인 DAA와 맞지 않으므로, **P2P로 받는 경로(`check_pow=true`)에서는 여전히 `bad-diffbits`가 날 수 있습니다.** 로컬 복사는 `submitblock`을 쓰면 되며, gncnet의 `submitblock`은 여전히 nBits 대조만 생략합니다.
 
 ### 미확인 · 동기화 시 주의
 
@@ -326,13 +326,13 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 | 단계 | 문제 | 대응 |
 |------|------|------|
 | 제네시스 | scriptSig 길이·머클루트·해시 불일치 | JSON 기반 코인베이스 수동 구성 후 해시 검증 |
-| 높이 1 | 공공재 목적 대량 발행 → `bad-cb-amount` | `ConnectBlock`에 높이 1 예외 |
+| 높이 1 | 공공재 목적 대량 발행 → `bad-cb-amount` | `ConnectBlock`에서 높이 1 코인베이스를 19,687,503.125 BMB + 수수료로 제한 (`GetBmbCoinbaseRewardLimit`) |
 | 대용량 블록 | WinError 206 (명령줄 길이) | `submitblock`에 `-stdin` |
-| 52,501+ | 매 블록 난이도 조정(ASERT 추정) → `bad-diffbits` | `submitblock` → `ProcessNewBlock` 경로에 `check_pow=false` 전파 |
+| 52,501+ | 매 블록 난이도 조정(ASERT) → `bad-diffbits` | `CalculateASERT`에 `aserti3-2d` 정확 구현, bmbnet `submitblock`의 `nBits`/DAA 검사 재활성화 (`fAllowSubmitBlockSkipPoW = false`) |
 | 전체 동기화 | IBD 완료 | `initialblockdownload: false` 확인 |
 
-**주의:** 현재 bmbnet/gncnet의 `submitblock`은 nBits 대조(`bad-diffbits`)만 생략하고, 해시 PoW(`high-hash`)는 항상 검사합니다. 기본 체인은 둘 다 검사합니다.  
-BMB의 정확한 ASERT(또는 해당 알고리즘) 파라미터가 확정되면 정식 구현으로 교체하는 것이 좋습니다.
+**주의:** bmbnet의 `submitblock`은 이제 nBits 대조(`bad-diffbits`)와 해시 PoW(`high-hash`)를 모두 검사합니다. gncnet은 여전히 nBits 대조만 생략하고 해시 PoW는 항상 검사합니다. 기본 체인은 둘 다 검사합니다.  
+자세한 내용은 [bmbnet 합의 규칙 변경 (1·2단계, 2026-12-27)](#bmbnet-합의-규칙-변경-12단계-2026-12-27)을 참고하세요.
 
 ---
 
@@ -372,9 +372,37 @@ python quantum_scan.py `
 
 ---
 
+## bmbnet 합의 규칙 변경 (1·2단계, 2026-12-27)
+
+bmbnet의 임시 동기화 우회를 실제 합의 규칙으로 교체했습니다. 별도 언급이 없으면 이 변경은 bmbnet에만 적용되며, 비트코인 체인과 gncnet에는 영향이 없습니다.
+
+### ASERT(`aserti3-2d`) 정확 구현
+
+`src/pow.cpp`의 `CalculateASERT()`를 Bitcoin ABC 표준 `aserti3-2d` 정수 다항식 구현(부동소수점 미사용)으로 교체했습니다. 높이 52,501부터 bmbnet(`fBmbASERT`)은 높이 52,500을 앵커(`nBits=0x1a01a53d`, 목표 간격 600초, 반감기 172,800초 = 2일)로 하여 매 블록 `nBits`를 이 함수로 계산합니다.
+
+실체인 대조 검증: 높이 1–52,500은 52,500/52,500, 높이 52,501–72,379는 19,879/19,879가 일치했고 **`nBits` 불일치는 0건**입니다.
+
+### 높이 1 코인베이스 상한과 높이 2 이상 보조금
+
+`src/validation.cpp` / `src/validation.h`에서 기존의 높이 1 무제한 예외를 상한으로 바꿨습니다. `GetBmbCoinbaseRewardLimit()`이 높이 1 코인베이스를 **19,687,503.125 BMB + 수수료**로 제한합니다(초과 시 `bad-cb-amount`).
+
+높이 2 이상에서는 `fBmbSubsidySchedule = true`에 따라 `GetBlockSubsidy()`가 **`3.125 BMB >> (nHeight / 210000)`**를 반환하며, 210,000블록마다 반감합니다. 비트코인 체인과 gncnet은 이 플래그를 켜지 않습니다.
+
+### bmbnet `submitblock` 난이도 검증
+
+`src/kernel/chainparams.cpp`에서 bmbnet의 `fAllowSubmitBlockSkipPoW = false`로 전환했습니다. 따라서 `submitblock` 경로에서도 헤더 `nBits`가 `GetNextWorkRequired`와 같은지(`bad-diffbits`)와 해시 PoW(`high-hash`)를 모두 검사합니다. gncnet은 `fAllowSubmitBlockSkipPoW = true`(임시)를 유지합니다.
+
+### 검증 요약
+
+- `test_bitcoin`: `bmb*` 23건, `pow_tests` 20건 모두 통과
+- bmbnet 기능 테스트 `feature_height1_cb_exception_bmbnet.py`, `feature_submitblock_pow_guard_bmbnet.py` 통과
+- 격리된 임시 노드에서 블록 1–72,390을 `submitblock`으로 재주입해 실패 0건이었고, 높이 72,390에서 UTXO 집합 해시(`hash_serialized_3`, `muhash`)가 기존 실행 노드와 완전히 일치했습니다.
+
+---
+
 ## 알려진 한계 · 다음 단계
 
-- [ ] BMB 난이도 조정(ASERT 등) 파라미터 확정 후 `pow` 정식 구현, `check_pow` 우회 제거  
+- [x] bmbnet: `aserti3-2d` ASERT 정확 구현 및 `submitblock`의 `nBits`/DAA 검사 재활성화 (`fAllowSubmitBlockSkipPoW = false`). gncnet은 임시 nBits 생략을 유지  
 - [ ] Electrs 등 라이트 클라이언트용 서버를 BMB에 맞게 구성  
 - [ ] 새 블록 폴링으로 `sync_bmb_blocks.py` 주기 실행 (상시 팔로잉)  
 - [ ] Release 빌드 + 백그라운드/서비스 운영  

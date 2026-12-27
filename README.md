@@ -49,9 +49,9 @@ This tree also contains a second custom chain, `-gncnet` (a local copy of the le
 | `src/util/chaintype.h` / `.cpp` | `BMBNET` enum and string mapping |
 | `src/chainparamsbase.cpp` | Registers the `-bmbnet` option (and `-gncnet`) |
 | `src/kernel/chainparams.cpp` / `.h` | `CBMBParams` (genesis, magic, port, etc.) |
-| `src/validation.cpp` / `.h` | Height-1 coinbase exception, `check_pow` propagation |
-| `src/rpc/mining.cpp` | Passes `check_pow=false` on the `submitblock` path |
-| `src/pow.cpp` | ASERT attempt, later replaced by a PoW-check bypass for syncing |
+| `src/validation.cpp` / `.h` | Height-1 coinbase cap (19,687,503.125 BMB + fees), bmbnet 3.125 BMB halving subsidy, `check_pow` propagation |
+| `src/rpc/mining.cpp` | Sets `check_pow` on the `submitblock` path from `fAllowSubmitBlockSkipPoW` (bmbnet: `false`, so `nBits`/DAA is checked) |
+| `src/pow.cpp` | Exact Bitcoin ABC `aserti3-2d` ASERT for bmbnet from height 52,501 |
 
 ---
 
@@ -308,9 +308,9 @@ Do not touch the running `-bmbnet` node (`/mnt/hdd/bmb-data`, RPC 8337).
 
 ### Difficulty checks (same approach as bmbnet)
 
-In this repository, `submitblock` on bmbnet/gncnet skips only the check that the header's `nBits` equals `GetNextWorkRequired` (`bad-diffbits`); it always checks that the block hash meets that difficulty target (`high-hash`). This nBits-comparison skip applies only to bmbnet and gncnet; the default chain (no flag) checks both the nBits comparison and hash PoW.
+In this repository, `submitblock` on gncnet skips only the check that the header's `nBits` equals `GetNextWorkRequired` (`bad-diffbits`); it always checks that the block hash meets that difficulty target (`high-hash`). This nBits-comparison skip now applies only to gncnet. bmbnet sets `fAllowSubmitBlockSkipPoW = false`, so its `submitblock` checks both the nBits comparison and hash PoW, and the default chain (no flag) checks both as well.
 
-In addition, the BMB ASERT calculation in `GetNextWorkRequired` after height 52,501 applies only to chains where the consensus flag `fBmbASERT` is enabled (currently only bmbnet). gncnet has this flag disabled, so in the shared pre-fork range it computes the Bitcoin difficulty rules. The difficulty reset at 556,760 does not match the Bitcoin DAA, so **the path that receives blocks over P2P (`check_pow=true`) can still hit `bad-diffbits`.** For local copies, use `submitblock` as with bmbnet.
+In addition, the BMB ASERT calculation in `GetNextWorkRequired` after height 52,501 applies only to chains where the consensus flag `fBmbASERT` is enabled (currently only bmbnet). gncnet has this flag disabled, so in the shared pre-fork range it computes the Bitcoin difficulty rules. The difficulty reset at 556,760 does not match the Bitcoin DAA, so **the path that receives blocks over P2P (`check_pow=true`) can still hit `bad-diffbits`.** For local copies, use `submitblock`, which on gncnet still skips only the nBits comparison.
 
 ### Unverified items and sync caveats
 
@@ -329,13 +329,13 @@ In addition, the BMB ASERT calculation in `GetNextWorkRequired` after height 52,
 | Stage | Problem | Fix |
 |-------|---------|-----|
 | Genesis | scriptSig length, merkle root, and hash mismatch | Built the coinbase manually from JSON, then verified the hash |
-| Height 1 | Large issuance for a public-goods purpose → `bad-cb-amount` | Height-1 exception in `ConnectBlock` |
+| Height 1 | Large issuance for a public-goods purpose → `bad-cb-amount` | Height-1 coinbase capped at 19,687,503.125 BMB + fees in `ConnectBlock` (`GetBmbCoinbaseRewardLimit`) |
 | Large blocks | WinError 206 (command-line length) | `-stdin` for `submitblock` |
-| 52,501+ | Per-block difficulty adjustment (presumed ASERT) → `bad-diffbits` | Propagate `check_pow=false` on the `submitblock` → `ProcessNewBlock` path |
+| 52,501+ | Per-block difficulty adjustment (ASERT) → `bad-diffbits` | Exact `aserti3-2d` in `CalculateASERT`; bmbnet `submitblock` checks `nBits`/DAA again (`fAllowSubmitBlockSkipPoW = false`) |
 | Full sync | IBD completed | Confirmed `initialblockdownload: false` |
 
-**Note:** Currently, `submitblock` on bmbnet/gncnet skips only the nBits comparison (`bad-diffbits`) and always checks hash PoW (`high-hash`). The default chain checks both.
-Once the exact BMB ASERT (or corresponding algorithm) parameters are confirmed, it would be better to replace this with a proper implementation.
+**Note:** On bmbnet, `submitblock` now checks both the nBits comparison (`bad-diffbits`) and hash PoW (`high-hash`). gncnet still skips only the nBits comparison and always checks hash PoW. The default chain checks both.
+See [bmbnet consensus updates (stages 1 and 2, 2026-12-27)](#bmbnet-consensus-updates-stages-1-and-2-2026-12-27).
 
 ---
 
@@ -375,9 +375,37 @@ Using `--rpc-url` + `--cookie` is recommended where possible.
 
 ---
 
+## bmbnet consensus updates (stages 1 and 2, 2026-12-27)
+
+The temporary sync workarounds on bmbnet have been replaced with the actual consensus rules. Unless noted otherwise, these changes apply only to bmbnet; the Bitcoin chains and gncnet are not affected.
+
+### Exact ASERT (`aserti3-2d`)
+
+`CalculateASERT()` in `src/pow.cpp` was replaced with the standard Bitcoin ABC `aserti3-2d` integer polynomial implementation (no floating point). From height 52,501, bmbnet (`fBmbASERT`) computes `nBits` for every block with this function, anchored at height 52,500 (`nBits=0x1a01a53d`, target spacing 600 seconds, half-life 172,800 seconds = 2 days).
+
+Verification against the real chain: heights 1–52,500 matched 52,500/52,500 and heights 52,501–72,379 matched 19,879/19,879, with **0 `nBits` mismatches**.
+
+### Height-1 coinbase cap and subsidy from height 2
+
+In `src/validation.cpp` / `src/validation.h`, the former unlimited height-1 exception was replaced by a cap. `GetBmbCoinbaseRewardLimit()` limits the height-1 coinbase to **19,687,503.125 BMB + fees** (`bad-cb-amount` above that).
+
+From height 2, `fBmbSubsidySchedule = true` makes `GetBlockSubsidy()` return **`3.125 BMB >> (nHeight / 210000)`**, halving every 210,000 blocks. The Bitcoin chains and gncnet do not set this flag.
+
+### `submitblock` difficulty check on bmbnet
+
+`src/kernel/chainparams.cpp` now sets bmbnet `fAllowSubmitBlockSkipPoW = false`. The `submitblock` path therefore checks that the header `nBits` equals `GetNextWorkRequired` (`bad-diffbits`), as well as hash PoW (`high-hash`). gncnet keeps `fAllowSubmitBlockSkipPoW = true` (provisional).
+
+### Verification
+
+- `test_bitcoin`: all `bmb*` tests (23) and `pow_tests` (20) passed.
+- The bmbnet functional tests `feature_height1_cb_exception_bmbnet.py` and `feature_submitblock_pow_guard_bmbnet.py` passed.
+- On an isolated temporary node, resubmitting blocks 1–72,390 with `submitblock` finished with 0 failures, and at height 72,390 the UTXO set hashes (`hash_serialized_3`, `muhash`) matched the running node exactly.
+
+---
+
 ## Known limitations and next steps
 
-- [ ] Once the BMB difficulty adjustment (ASERT etc.) parameters are confirmed, implement `pow` properly and remove the `check_pow` bypass
+- [x] bmbnet: implement the exact `aserti3-2d` ASERT and re-enable the `submitblock` `nBits`/DAA check (`fAllowSubmitBlockSkipPoW = false`). gncnet still keeps the provisional nBits skip.
 - [ ] Set up a light-client server such as Electrs for BMB
 - [ ] Run `sync_bmb_blocks.py` periodically by polling for new blocks (continuous following)
 - [ ] Release build + background/service operation

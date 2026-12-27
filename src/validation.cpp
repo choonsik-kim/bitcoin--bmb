@@ -1853,8 +1853,27 @@ static CAmount GetBitcoinBlockSubsidy(int nHeight, const Consensus::Params& cons
     return nSubsidy;
 }
 
+// bmbnet height-1 migration coinbase cap: 19,687,503.125 BMB (excluding fees).
+static constexpr CAmount BMB_HEIGHT1_COINBASE_MAX = 1968750312500000LL;
+
+CAmount GetBmbCoinbaseRewardLimit(int nHeight, CAmount nFees, const Consensus::Params& consensusParams)
+{
+    if (consensusParams.fBmbHeight1CoinbaseException && nHeight == 1) {
+        return nFees + BMB_HEIGHT1_COINBASE_MAX;
+    }
+    return nFees + GetBlockSubsidy(nHeight, consensusParams);
+}
+
 CAmount GetBlockSubsidy(int nHeight, const Consensus::Params& consensusParams)
 {
+    // bmbnet: 3.125 BMB from height 0, halved every nSubsidyHalvingInterval (210,000) blocks.
+    if (consensusParams.fBmbSubsidySchedule) {
+        const int halvings = nHeight / consensusParams.nSubsidyHalvingInterval;
+        if (halvings >= 64) return 0;
+        CAmount nSubsidy = 25 * COIN / 8;
+        nSubsidy >>= halvings;
+        return nSubsidy;
+    }
     if (consensusParams.fGncSubsidySchedule &&
         nHeight >= consensusParams.nGncForkHeight &&
         nHeight < GNC_SUBSIDY_UNDETERMINED_HEIGHT) {
@@ -2654,10 +2673,10 @@ bool Chainstate::ConnectBlock(const CBlock& block, BlockValidationState& state, 
                           strprintf("gncnet subsidy is undetermined at height %d", pindex->nHeight));
         }
     } else {
-        CAmount blockReward = nFees + GetBlockSubsidy(pindex->nHeight, consensus_params);
-        // Height-1 coinbase overpayment exemption is bmbnet-only (observed 19,687,503.125 BMB).
-        if (block.vtx[0]->GetValueOut() > blockReward && state.IsValid() &&
-            !(consensus_params.fBmbHeight1CoinbaseException && pindex->nHeight == 1)) {
+        // bmbnet height 1 only: the migration coinbase is capped at 19,687,503.125 BMB + fees.
+        // Every other height keeps nFees + GetBlockSubsidy() unchanged.
+        const CAmount blockReward = GetBmbCoinbaseRewardLimit(pindex->nHeight, nFees, consensus_params);
+        if (block.vtx[0]->GetValueOut() > blockReward && state.IsValid()) {
             state.Invalid(BlockValidationResult::BLOCK_CONSENSUS, "bad-cb-amount",
                           strprintf("coinbase pays too much (actual=%d vs limit=%d)", block.vtx[0]->GetValueOut(), blockReward));
         }
