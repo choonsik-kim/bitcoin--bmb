@@ -125,7 +125,7 @@ struct Params {
     bool fBmbASERT{false};
     /** BMBNET only: cap the height-1 coinbase at 19,687,503.125 BMB + fees (bad-cb-amount). Default false. */
     bool fBmbHeight1CoinbaseException{false};
-    /** If true, submitblock may pass check_pow=false. Default false (Bitcoin-like check). Temporary true on bmbnet/gncnet. */
+    /** If true, submitblock may pass check_pow=false. Default false (Bitcoin-like check). True only on gncnet (provisional); false on bmbnet. */
     bool fAllowSubmitBlockSkipPoW{false};
     /** BMBNET only: subsidy starts at 3.125 BMB and halves every nSubsidyHalvingInterval blocks. Default false. */
     bool fBmbSubsidySchedule{false};

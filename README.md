@@ -48,7 +48,7 @@ This tree also contains a second custom chain, `-gncnet` (a local copy of the le
 |------|--------|
 | `src/util/chaintype.h` / `.cpp` | `BMBNET` enum and string mapping |
 | `src/chainparamsbase.cpp` | Registers the `-bmbnet` option (and `-gncnet`) |
-| `src/kernel/chainparams.cpp` / `.h` | `CBMBParams` (genesis, magic, port, etc.) |
+| `src/kernel/chainparams.cpp` / `.h` | `CBMBParams` (genesis, magic, port, BIP34/65/66/CSV activation height 1, `nMinimumChainWork`, etc.) |
 | `src/validation.cpp` / `.h` | Height-1 coinbase cap (19,687,503.125 BMB + fees), bmbnet 3.125 BMB halving subsidy, `check_pow` propagation |
 | `src/rpc/mining.cpp` | Sets `check_pow` on the `submitblock` path from `fAllowSubmitBlockSkipPoW` (bmbnet: `false`, so `nBits`/DAA is checked) |
 | `src/pow.cpp` | Exact Bitcoin ABC `aserti3-2d` ASERT for bmbnet from height 52,501 |
@@ -58,6 +58,8 @@ This tree also contains a second custom chain, `-gncnet` (a local copy of the le
 ## Build (Windows example)
 
 Requirements: Visual Studio 2026 (or a compatible C++ workload), CMake.
+
+Dependencies: the Windows build obtains dependencies through `vcpkg`. Install vcpkg together with the Visual Studio "Desktop development with C++" workload and set the `VCPKG_ROOT` environment variable to the vcpkg directory (see [doc/build-windows.md](doc/build-windows.md)). For the sync script, install `aiohttp` into Python with `pip install -r requirements.txt`.
 
 ```powershell
 # From the project root (adjust the preset name to your environment)
@@ -106,6 +108,11 @@ Fetches block hex from the [Esplora API](https://blockchain.mobick.info) and inj
   2. If that fails, maximum height in the cache DB + 1
   3. If neither is available, start from 1
 - Large blocks are submitted with `bitcoin-cli -stdin submitblock` (avoids command-line length limits)
+- **Automatic reorg recovery**: before syncing, the script compares the local tip hash with the explorer hash at the same height. If they differ, it walks back up to `--max-reorg-depth` blocks (default 50) to find the common ancestor, invalidates the orphan block with `invalidateblock`, deletes that range from the cache DB, and downloads the canonical chain again. If the tip hash lookup fails or no common ancestor is found within the range, it stops **without changing the chain** and exits with **code 3**.
+- **First-pass block hash check**: the 80-byte header of each block hex received from the explorer (or the cache) is double-SHA256 hashed; if it does not match the block hash reported by the explorer, the block is not submitted and is recorded as a failure.
+- Lower memory use: the range is prefetched in chunks of `--chunk-size` blocks (default 1000).
+- Exit codes: `0` success, `1` explorer tip lookup failed, `2` some block submissions failed, `3` safe stop after a reorg check/recovery failure, `130` interrupted by the user
+- Node path options: `--datadir`, `--rpcport`, `--conf` are forwarded to `bitcoin-cli` only when given (otherwise behavior is unchanged and the default path/conf is used).
 
 ### Usage examples
 
@@ -147,7 +154,7 @@ Binaries: `build/bin/bitcoind`, `build/bin/bitcoin-cli`
 
 The default path is `~/.bitcoin`, and bmbnet uses the `bmbnet/` subdirectory under it. Chains started without `-datadir` share this default path.
 
-To keep the data on another disk, a symbolic link is the simplest option. `sync_bmb_blocks.py` does not pass `-datadir` to `bitcoin-cli`, so with a link you do not need to modify the script.
+To keep the data on another disk, a symbolic link is the simplest option. If the data is not in the default path, pass `--datadir` (and if needed `--rpcport`, `--conf`) to the script, or use a symbolic link to run it without extra options.
 
 ```bash
 # Example: keep the data on the HDD and link it to the default path
@@ -184,7 +191,7 @@ Ubuntu often blocks `pip` installs into the system Python. Use a virtual environ
 ```bash
 python3 -m venv ~/ds
 source ~/ds/bin/activate
-pip install aiohttp
+pip install -r requirements.txt   # aiohttp>=3.8,<4
 ```
 
 `sync_bmb_blocks_cache.sqlite` is not the node data folder; it is a SQLite cache of block hex. You can copy and reuse a cache file already downloaded on another computer. However, the cache alone does not fill the node's chainstate.
@@ -204,6 +211,8 @@ The default for `--cache-db` is `sync_bmb_blocks_cache.sqlite` in the current wo
   --bitcoin-cli ./build/bin/bitcoin-cli \
   --cache-db /mnt/hdd/bmb-data/sync_bmb_blocks_cache.sqlite \
   --concurrency 5
+# For a non-default data directory or RPC port:
+#   --datadir /mnt/hdd/bmb-data --rpcport 8337
 ```
 
 Background run examples:
@@ -236,6 +245,20 @@ systemctl --user stop bmb-sync
 ```
 
 Example verified on Ubuntu (2026-12-01): using a cache from earlier work (heights 1–68,334, with 553 gaps in the 1,646–5,000 range filled via the API), the bulk sync completed up to height 68,706. Chain data about 395MB, `initialblockdownload: false`. The tip may have grown since then.
+
+### macOS build
+
+Use Homebrew and CMake (see [doc/build-osx.md](doc/build-osx.md) for details).
+
+```bash
+brew install cmake boost pkgconf libevent sqlite capnp
+cmake -B build -DENABLE_IPC=OFF   # if IPC is not needed
+cmake --build build -j$(sysctl -n hw.ncpu)
+python3 -m venv ~/ds && ~/ds/bin/pip install -r requirements.txt
+./build/bin/bitcoind -bmbnet -daemon
+```
+
+The default data directory on macOS is `~/Library/Application Support/Bitcoin/bmbnet/`. The macOS build has not yet been verified directly in this repository.
 
 ### Path differences between Windows and Linux
 
@@ -306,7 +329,7 @@ Do not touch the running `-bmbnet` node (`/mnt/hdd/bmb-data`, RPC 8337).
 ./build-gncnet/bin/bitcoin-cli -gncnet -datadir=/mnt/hdd/gncnet-data stop
 ```
 
-### Difficulty checks (same approach as bmbnet)
+### Difficulty checks (gncnet only skips the nBits comparison)
 
 In this repository, `submitblock` on gncnet skips only the check that the header's `nBits` equals `GetNextWorkRequired` (`bad-diffbits`); it always checks that the block hash meets that difficulty target (`high-hash`). This nBits-comparison skip now applies only to gncnet. bmbnet sets `fAllowSubmitBlockSkipPoW = false`, so its `submitblock` checks both the nBits comparison and hash PoW, and the default chain (no flag) checks both as well.
 
@@ -348,16 +371,16 @@ It collects **scriptPubKeys whose public keys were revealed in already-spent inp
 
 ```powershell
 # UTXO snapshot while the node is running (example height: 68000)
-.\build\bin\Debug\bitcoin-cli.exe -bmbnet dumptxoutset C:\Users\hello\AppData\Local\Bitcoin\bmbnet\utxo_h68000.dat
+.\build\bin\Debug\bitcoin-cli.exe -bmbnet dumptxoutset %APPDATA%\Bitcoin\bmbnet\utxo_h68000.dat
 ```
 
 ### Run (HTTP RPC recommended)
 
 ```powershell
 python quantum_scan.py `
-  --dump C:\Users\hello\AppData\Local\Bitcoin\bmbnet\utxo_h68000.dat `
+  --dump %APPDATA%\Bitcoin\bmbnet\utxo_h68000.dat `
   --rpc-url http://127.0.0.1:8337/ `
-  --cookie C:\Users\hello\AppData\Local\Bitcoin\bmbnet\.cookie `
+  --cookie %APPDATA%\Bitcoin\bmbnet\.cookie `
   --concurrency 4
 ```
 
@@ -403,9 +426,91 @@ From height 2, `fBmbSubsidySchedule = true` makes `GetBlockSubsidy()` return **`
 
 ---
 
+## Reference values for verifying your ledger
+
+After syncing, compare the reference values below with your own node's results to confirm that **the ledger your node built and verified itself** is in the same state, instead of relying on an explorer page.
+
+Reference height **72,484** (2026-12-28; blocks 1–72,484 were re-injected with `submitblock` into an isolated `/tmp` node and compared with the existing running node):
+
+| Item | Value |
+|------|-------|
+| Height | `72484` |
+| `bestblockhash` | `000000000000020bb2185ee2a4836ae6c4dfce3110ddebbb1b9ece20938691fd` |
+| `chainwork` | `000000000000000000000000000000000000000000000063f404510e834a0867` |
+| `hash_serialized_3` | `bcec15aa61477d28b29ded25cd3964ce147a6f0991c45f24c40ce81b8f722793` |
+| `muhash` | `fa58a82e3c93913adb543c225260d3b517aa08e37da25291f8c9d3dd1a991736` |
+| `total_amount` | `19914012.5` BMB |
+| `txouts` | `473549` |
+
+Comparison commands:
+
+```bash
+./build/bin/bitcoin-cli -bmbnet getblockhash 72484
+./build/bin/bitcoin-cli -bmbnet getblockheader 000000000000020bb2185ee2a4836ae6c4dfce3110ddebbb1b9ece20938691fd
+./build/bin/bitcoin-cli -bmbnet gettxoutsetinfo hash_serialized_3 72484
+./build/bin/bitcoin-cli -bmbnet gettxoutsetinfo muhash 72484
+```
+
+`gettxoutsetinfo ... 72484` computes the UTXO set as of height 72,484, so you can compare even if your node has advanced further. If the block hash at height 72,484 differs, your node follows a different branch; if the block hash matches but the UTXO hash differs, there is a problem with the validation rules or data. These reference values were computed in this repository's operating environment; because the official node source is not public, they have not been checked against an official reference. Agreement between values computed independently by different people increases confidence.
+
+## Trust boundaries and decentralized sync
+
+- **What the local node verifies**: block hash PoW, `nBits`/ASERT difficulty, coinbase subsidy limits, BIP34/65/66/CSV/SegWit rules, scripts and signatures of every transaction (`defaultAssumeValid = 0`, so script verification is never skipped), and double spends against the UTXO set.
+- **What still depends on an outside source**: block data and **which branch to follow** come by default from a single explorer, `blockchain.mobick.info`. The automatic reorg recovery in `sync_bmb_blocks.py` also calls `invalidateblock` based on explorer hashes. If the explorer stops, syncing new blocks stops, and if the explorer shows a different but valid branch, the node may follow it (blocks that violate consensus rules are still rejected by the local node).
+- **P2P with other users' nodes**: bmbnet has no DNS seeds, so specify peers directly.
+
+```bash
+./build/bin/bitcoind -bmbnet -addnode=<peer IP or host>:8338
+# or, on a running node:
+./build/bin/bitcoin-cli -bmbnet addnode <peer IP>:8338 add
+./build/bin/bitcoin-cli -bmbnet getpeerinfo
+```
+
+  Blocks received over P2P are validated with the same consensus rules. bmbnet's `nMinimumChainWork` is set to a conservative value (`0x6000000000000000`) below the chainwork at height 72,390, and is used to filter out low-work fake header chains.
+- **Sharing block files or the cache**: after cleanly stopping a trusted user's node, copy its `blocks/` directory (`blk*.dat`, `rev*.dat`) and revalidate with `-reindex`, or copy the `sync_bmb_blocks_cache.sqlite` cache to inject blocks without API calls. In either case your own node revalidates the blocks; compare the result with the reference values above.
+
+## Ledger analysis and running tests
+
+### Ledger analysis
+
+To look up any transaction, build the index with `txindex=1` (building the index on first start takes some time).
+
+```bash
+./build/bin/bitcoind -bmbnet -txindex=1 -daemon
+./build/bin/bitcoin-cli -bmbnet getindexinfo
+./build/bin/bitcoin-cli -bmbnet getrawtransaction <txid> true
+```
+
+Unspent outputs (UTXOs) of an address can be queried without an index using `scantxoutset`.
+
+```bash
+./build/bin/bitcoin-cli -bmbnet scantxoutset start '["addr(<address>)"]'
+```
+
+### Running tests
+
+```bash
+cmake --build build --target bitcoind test_bitcoin -j6
+./build/bin/test_bitcoin --run_test='bmb*'
+./build/bin/test_bitcoin --run_test='gncnet*'
+./build/bin/test_bitcoin --run_test='pow_tests'
+
+python3 test/functional/feature_height1_cb_exception_bmbnet.py --configfile=build/test/config.ini
+python3 test/functional/feature_submitblock_pow_guard_bmbnet.py --configfile=build/test/config.ini
+```
+
+## bmbnet BIP activation heights and `nMinimumChainWork` (2026-12-28)
+
+- On `bmbnet`, `BIP34Height`, `BIP66Height`, `BIP65Height`, and `CSVHeight` were changed from the Bitcoin mainnet values (227,931 / 363,725 / 388,381 / 419,328) to **1**. With the old values these four rules were not enforced up to the current height (about 72,000). `BIP34Hash` is set to the real height-1 block hash `00000000b90e2f31ce2cf3a9aa8a1f201d410ad4338ef9a5c34488d79efc6201` (used only to decide whether the BIP30 check can be skipped). SegWit was already active from height 1.
+- `nMinimumChainWork` on `bmbnet` is set to `0x0000000000000000000000000000000000000000000000600000000000000000` (below the height 72,390 chainwork `0x63d7e3851d2e9f2594`). It does not affect `submitblock` injection.
+- Verification: real blocks 1–72,484 were re-injected into an isolated `/tmp` node with 0 failures, and all block hashes for heights 0–72,484 and the UTXO hashes at height 72,484 matched the existing running node.
+- **Limitation**: because the official Mobick node source is not public, consensus parameters such as BIP activation heights and minimum chain work were chosen from observation of the real chain data. They may differ from the official rules.
+
 ## Known limitations and next steps
 
 - [x] bmbnet: implement the exact `aserti3-2d` ASERT and re-enable the `submitblock` `nBits`/DAA check (`fAllowSubmitBlockSkipPoW = false`). gncnet still keeps the provisional nBits skip.
+- [x] bmbnet: enforce BIP34/65/66/CSV from height 1 and set a conservative `nMinimumChainWork`  
+- [ ] Reduce dependence on the single explorer source (P2P sharing between user nodes, comparison across multiple sources)  
 - [ ] Set up a light-client server such as Electrs for BMB
 - [ ] Run `sync_bmb_blocks.py` periodically by polling for new blocks (continuous following)
 - [ ] Release build + background/service operation

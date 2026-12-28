@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """BMB Esplora API(blockchain.mobick.info)에서 블록을 가져와 bmbnet 노드에 submitblock으로 주입하는 스크립트.
 
 성능 개선:
@@ -18,6 +18,7 @@
 """
 
 import argparse
+import hashlib
 import asyncio
 import sqlite3
 import subprocess
@@ -144,9 +145,25 @@ async def get_block_hex(session, api_base, block_hash):
     return raw_bytes.hex()
 
 
+# bitcoin-cli 전역 옵션 (--datadir/--rpcport/--conf). main()에서 한 번 설정한다.
+# 지정하지 않으면 빈 목록이라 기존 동작과 동일하다.
+CLI_GLOBAL_OPTS = []
+
+
+def build_cli_global_opts(datadir=None, rpcport=None, conf=None):
+    opts = []
+    if datadir:
+        opts.append(f"-datadir={datadir}")
+    if conf:
+        opts.append(f"-conf={conf}")
+    if rpcport is not None:
+        opts.append(f"-rpcport={rpcport}")
+    return opts
+
+
 def submit_block(bitcoin_cli, chain, block_hex, timeout=DEFAULT_TIMEOUT):
     # -stdin을 사용하여 stdin에서 hexdata 매개변수를 읽도록 지시
-    cmd = [bitcoin_cli, f"-{chain}", "-stdin", "submitblock"]
+    cmd = [bitcoin_cli, f"-{chain}"] + CLI_GLOBAL_OPTS + ["-stdin", "submitblock"]
     try:
         proc = subprocess.run(
             cmd,
@@ -165,7 +182,7 @@ def submit_block(bitcoin_cli, chain, block_hex, timeout=DEFAULT_TIMEOUT):
 
 def get_local_tip_height(bitcoin_cli, chain, timeout=DEFAULT_TIMEOUT):
     """로컬 노드의 현재 블록 높이를 조회한다. (getblockcount)"""
-    cmd = [bitcoin_cli, f"-{chain}", "getblockcount"]
+    cmd = [bitcoin_cli, f"-{chain}"] + CLI_GLOBAL_OPTS + ["getblockcount"]
     try:
         proc = subprocess.run(
             cmd,
@@ -183,7 +200,7 @@ def get_local_tip_height(bitcoin_cli, chain, timeout=DEFAULT_TIMEOUT):
 
 def run_bitcoin_cli(bitcoin_cli, chain, args, timeout=DEFAULT_TIMEOUT):
     """bitcoin-cli 명령을 실행하고 stdout(strip)을 반환한다."""
-    cmd = [bitcoin_cli, f"-{chain}"] + list(args)
+    cmd = [bitcoin_cli, f"-{chain}"] + CLI_GLOBAL_OPTS + list(args)
     try:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
@@ -215,12 +232,15 @@ async def check_and_recover_reorg(session, args, cache, local_tip):
         local_tip_hash = get_local_block_hash(cli, chain, local_tip)
         api_tip_hash = await get_block_hash(session, api_base, local_tip)
     except Exception as e:
-        log(f"[경고] 재구성 검사 생략 (해시 조회 실패): {e}")
-        return "ok", local_tip
+        log(f"[오류] 재구성 검사 실패 (tip 해시 조회 실패): {e} → 체인 변경 없이 중단합니다.")
+        return "abort", local_tip
 
     if not is_block_hash(api_tip_hash):
-        log(f"[경고] 재구성 검사 생략 (익스플로러 응답이 블록 해시가 아님): {api_tip_hash[:80]!r}")
-        return "ok", local_tip
+        log(f"[오류] 재구성 검사 실패 (익스플로러 응답이 블록 해시가 아님): {api_tip_hash[:80]!r} → 체인 변경 없이 중단합니다.")
+        return "abort", local_tip
+    if not is_block_hash(local_tip_hash):
+        log(f"[오류] 재구성 검사 실패 (로컬 응답이 블록 해시가 아님): {local_tip_hash[:80]!r} → 체인 변경 없이 중단합니다.")
+        return "abort", local_tip
 
     if local_tip_hash.lower() == api_tip_hash.lower():
         return "ok", local_tip
@@ -287,6 +307,31 @@ async def check_and_recover_reorg(session, args, cache, local_tip):
     return "recovered", new_tip
 
 
+DEFAULT_CHUNK_SIZE = 1000
+
+
+def header_hash_from_hex(block_hex):
+    """블록 hex의 앞 80바이트(헤더)를 double-SHA256 하고 역순 hex(표시용 블록 해시)로 반환."""
+    raw = bytes.fromhex(block_hex.strip())
+    if len(raw) < 80:
+        raise ValueError(f"블록 데이터가 80바이트보다 짧음 ({len(raw)}바이트)")
+    return hashlib.sha256(hashlib.sha256(raw[:80]).digest()).digest()[::-1].hex()
+
+
+def verify_block_hex(height, block_hash, block_hex):
+    """받은 블록 hex의 헤더 해시가 익스플로러가 알려 준 block_hash와 같은지 1차 검증. 다르면 ValueError."""
+    if not is_block_hash(block_hash):
+        raise ValueError(f"높이 {height}: 익스플로러 블록 해시 형식 오류: {str(block_hash)[:80]!r}")
+    try:
+        actual = header_hash_from_hex(block_hex)
+    except ValueError as e:
+        raise ValueError(f"높이 {height}: 블록 hex 해석 실패: {e}") from e
+    if actual != block_hash.lower():
+        raise ValueError(
+            f"높이 {height}: 블록 헤더 해시 불일치 (헤더 계산 {actual}, 익스플로러 {block_hash.lower()})"
+        )
+
+
 async def fetch_block(session, api_base, height, semaphore, cache):
     """캐시 우선 조회. 없으면 API에서 가져와 캐시에 저장.
 
@@ -294,11 +339,17 @@ async def fetch_block(session, api_base, height, semaphore, cache):
     """
     cached = cache.get(height)
     if cached is not None:
-        return cached[0], cached[1], True
+        try:
+            verify_block_hex(height, cached[0], cached[1])
+            return cached[0], cached[1], True
+        except ValueError as e:
+            log(f"[{height}] [경고] 캐시 블록 검증 실패 ({e}) → 캐시 삭제 후 익스플로러에서 다시 받음")
+            cache.delete(height)
 
     async with semaphore:
         block_hash = await get_block_hash(session, api_base, height)
         block_hex = await get_block_hex(session, api_base, block_hash)
+    verify_block_hex(height, block_hash, block_hex)
     cache.put(height, block_hash, block_hex)
     return block_hash, block_hex, False
 
@@ -308,6 +359,7 @@ async def fetch_block_fresh(session, api_base, height, semaphore, cache):
     async with semaphore:
         block_hash = await get_block_hash(session, api_base, height)
         block_hex = await get_block_hex(session, api_base, block_hash)
+    verify_block_hex(height, block_hash, block_hex)
     cache.put(height, block_hash, block_hex)
     return block_hash, block_hex
 
@@ -405,61 +457,70 @@ async def run(args):
             return 0
 
         submitted = skipped = failed = 0
-        heights = list(range(start, end + 1))
+        chunk_size = max(1, args.chunk_size)
+        stop = False
 
-        # 블록 hex를 병렬로 미리 가져온다 (순서 유지).
-        tasks = [
-            asyncio.create_task(fetch_block(session, args.api_base, h, semaphore, cache))
-            for h in heights
-        ]
+        # 메모리 절감: 전체 범위를 한꺼번에 태스크로 만들지 않고 chunk_size 단위로 미리 받는다.
+        for chunk_start in range(start, end + 1, chunk_size):
+            if stop:
+                break
+            heights = list(range(chunk_start, min(chunk_start + chunk_size - 1, end) + 1))
+            # 블록 hex를 병렬로 미리 가져온다 (순서 유지).
+            tasks = [
+                asyncio.create_task(fetch_block(session, args.api_base, h, semaphore, cache))
+                for h in heights
+            ]
 
-        try:
-            for height, task in zip(heights, tasks):
-                prefix = f"[{height}/{end}]"
-                try:
-                    block_hash, block_hex, from_cache = await task
-                    retried = False
-                    if from_cache:
-                        block_hash, fresh_hex, from_cache, retried = await refresh_stale_cached_block(
-                            session, args.api_base, height, semaphore, cache, block_hash, prefix
-                        )
-                        if fresh_hex is not None:
-                            block_hex = fresh_hex
-                    result = submit_block(args.bitcoin_cli, args.chain, block_hex)
-                    if result == "prev-blk-not-found" and from_cache and not retried:
-                        log(
-                            f"{prefix} [경고] 오래된 캐시 의심 (prev-blk-not-found, 캐시 해시 "
-                            f"{block_hash[:16]}...) → 캐시 삭제 후 익스플로러에서 다시 받아 1회 재시도"
-                        )
-                        cache.delete(height)
-                        block_hash, block_hex = await fetch_block_fresh(
-                            session, args.api_base, height, semaphore, cache
-                        )
+            try:
+                for height, task in zip(heights, tasks):
+                    prefix = f"[{height}/{end}]"
+                    try:
+                        block_hash, block_hex, from_cache = await task
+                        retried = False
+                        if from_cache:
+                            block_hash, fresh_hex, from_cache, retried = await refresh_stale_cached_block(
+                                session, args.api_base, height, semaphore, cache, block_hash, prefix
+                            )
+                            if fresh_hex is not None:
+                                block_hex = fresh_hex
                         result = submit_block(args.bitcoin_cli, args.chain, block_hex)
-                    if result == "":
-                        submitted += 1
-                        log(f"{prefix} OK  {block_hash[:16]}...")
-                    elif result == "duplicate":
-                        skipped += 1
-                        log(f"{prefix} SKIP (duplicate) {block_hash[:16]}...")
-                    else:
-                        failed += 1
-                        log(f"{prefix} FAIL ({result}) {block_hash[:16]}...")
-                        if args.stop_on_error:
-                            break
-                except asyncio.CancelledError:
-                    break
-                except Exception as e:
-                    failed += 1
-                    log(f"{prefix} ERROR: {e}")
-                    if args.stop_on_error:
+                        if result == "prev-blk-not-found" and from_cache and not retried:
+                            log(
+                                f"{prefix} [경고] 오래된 캐시 의심 (prev-blk-not-found, 캐시 해시 "
+                                f"{block_hash[:16]}...) → 캐시 삭제 후 익스플로러에서 다시 받아 1회 재시도"
+                            )
+                            cache.delete(height)
+                            block_hash, block_hex = await fetch_block_fresh(
+                                session, args.api_base, height, semaphore, cache
+                            )
+                            result = submit_block(args.bitcoin_cli, args.chain, block_hex)
+                        if result == "":
+                            submitted += 1
+                            log(f"{prefix} OK  {block_hash[:16]}...")
+                        elif result == "duplicate":
+                            skipped += 1
+                            log(f"{prefix} SKIP (duplicate) {block_hash[:16]}...")
+                        else:
+                            failed += 1
+                            log(f"{prefix} FAIL ({result}) {block_hash[:16]}...")
+                            if args.stop_on_error:
+                                stop = True
+                                break
+                    except asyncio.CancelledError:
+                        stop = True
                         break
-        finally:
-            # 남아있는 task를 취소하고 정리하여 "Task was destroyed but it is pending!" 방지
-            for t in tasks:
-                if not t.done():
-                    t.cancel()
-            await asyncio.gather(*tasks, return_exceptions=True)
+                    except Exception as e:
+                        failed += 1
+                        log(f"{prefix} ERROR: {e}")
+                        if args.stop_on_error:
+                            stop = True
+                            break
+            finally:
+                # 남아있는 task를 취소하고 정리하여 "Task was destroyed but it is pending!" 방지
+                for t in tasks:
+                    if not t.done():
+                        t.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
 
     cache.close()
     log(f"\n[완료] 제출 성공: {submitted}, 중복: {skipped}, 실패: {failed}")
@@ -495,11 +556,41 @@ def main():
         ),
     )
     parser.add_argument(
+        "--chunk-size",
+        type=int,
+        default=DEFAULT_CHUNK_SIZE,
+        help=f"블록을 미리 받아 두는 청크 크기 (기본: {DEFAULT_CHUNK_SIZE}, 메모리 사용량 제한)",
+    )
+    parser.add_argument(
+        "--datadir",
+        default=None,
+        help="bitcoin-cli에 -datadir=<경로>로 전달 (미지정 시 전달하지 않음)",
+    )
+    parser.add_argument(
+        "--rpcport",
+        type=int,
+        default=None,
+        help="bitcoin-cli에 -rpcport=<포트>로 전달 (미지정 시 전달하지 않음)",
+    )
+    parser.add_argument(
+        "--conf",
+        default=None,
+        help="bitcoin-cli에 -conf=<파일>로 전달 (미지정 시 전달하지 않음)",
+    )
+    parser.add_argument(
         "--cache-db",
         default=DEFAULT_CACHE_DB,
         help=f"SQLite 캐시 파일 경로 (기본: {DEFAULT_CACHE_DB})",
     )
     args = parser.parse_args()
+    if args.max_reorg_depth <= 0:
+        parser.error("--max-reorg-depth 는 1 이상이어야 합니다")
+    if args.chunk_size <= 0:
+        parser.error("--chunk-size 는 1 이상이어야 합니다")
+    if args.concurrency <= 0:
+        parser.error("--concurrency 는 1 이상이어야 합니다")
+    global CLI_GLOBAL_OPTS
+    CLI_GLOBAL_OPTS = build_cli_global_opts(args.datadir, args.rpcport, args.conf)
 
     try:
         return asyncio.run(run(args))

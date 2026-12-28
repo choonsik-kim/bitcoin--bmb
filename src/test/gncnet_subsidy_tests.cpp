@@ -186,14 +186,26 @@ BOOST_AUTO_TEST_CASE(b_flag_off_and_b1_b3)
         BOOST_CHECK(!bmb->GetConsensus().fGncSubsidySchedule);
     }
 
-    // B1 / B3: main, testnet3, testnet4, signet, bmbnet. Not regtest (§5.2, §14).
+    // B1 / B3: main, testnet3, testnet4, signet. Not regtest (§5.2, §14).
+    // bmbnet left this group in stage 2 (3.125 BMB schedule); checked separately below.
     for (const std::string& chain : BmbHalving210000ChainNames()) {
+        if (chain == "bmbnet") continue;
         const auto holder = NamedParams(*this, chain);
         const auto& p = holder->GetConsensus();
         BOOST_CHECK_MESSAGE(GetBlockSubsidy(0, p) == SAT_50, chain + " B3 height 0");
         BOOST_CHECK_MESSAGE(GetBlockSubsidy(210000, p) == SAT_25, chain + " B3 height 210000");
         BOOST_CHECK_MESSAGE(GetBlockSubsidy(556760, p) == SAT_12_5,
                             chain + " B1 height 556760 must be 12.5 BTC, not gnc 2000");
+        BOOST_CHECK_NE(GetBlockSubsidy(556760, p), SAT_2000);
+    }
+    {
+        const auto bmb = NamedParams(*this, "bmbnet");
+        const auto& p = bmb->GetConsensus();
+        BOOST_REQUIRE(p.fBmbSubsidySchedule);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(0, p), SAT_3_125);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(209999, p), SAT_3_125);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(210000, p), SAT_3_125 / 2);
+        BOOST_CHECK_EQUAL(GetBlockSubsidy(556760, p), SAT_3_125 / 4);
         BOOST_CHECK_NE(GetBlockSubsidy(556760, p), SAT_2000);
     }
 }
@@ -205,6 +217,7 @@ BOOST_AUTO_TEST_CASE(b2_height_672678_is_6_25)
     BOOST_CHECK_EQUAL(GetBlockSubsidy(672678, GncConsensus(GncParams(*this))), SAT_20000);
 
     for (const std::string& chain : BmbHalving210000ChainNames()) {
+        if (chain == "bmbnet") continue; // stage 2: bmbnet uses the 3.125 BMB schedule
         const auto holder = NamedParams(*this, chain);
         const CAmount got = GetBlockSubsidy(672678, holder->GetConsensus());
         BOOST_CHECK_MESSAGE(got == SAT_6_25,
@@ -252,16 +265,24 @@ BOOST_AUTO_TEST_CASE(b_flag_off_not_gnc_exception_amounts)
     }
 }
 
-BOOST_AUTO_TEST_CASE(bmbnet_uses_bitcoin_schedule_not_gnc)
+BOOST_AUTO_TEST_CASE(bmbnet_uses_bmb_schedule_not_gnc)
 {
+    // Stage 2: bmbnet subsidy = 3.125 BMB >> (nHeight / 210000), not the Bitcoin or gnc schedule.
     const auto holder = NamedParams(*this, "bmbnet");
     const auto& p = holder->GetConsensus();
     BOOST_CHECK(!p.fGncSubsidySchedule);
-    BOOST_CHECK_EQUAL(GetBlockSubsidy(0, p), SAT_50);
-    BOOST_CHECK_EQUAL(GetBlockSubsidy(210000, p), SAT_25);
-    BOOST_CHECK_EQUAL(GetBlockSubsidy(556759, p), SAT_12_5);
-    BOOST_CHECK_EQUAL(GetBlockSubsidy(556760, p), SAT_12_5);
-    BOOST_CHECK_EQUAL(GetBlockSubsidy(672678, p), SAT_6_25); // B2, not A10
+    BOOST_REQUIRE(p.fBmbSubsidySchedule);
+    BOOST_CHECK_EQUAL(p.nSubsidyHalvingInterval, 210000);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(0, p), SAT_3_125);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(2, p), SAT_3_125);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(209999, p), SAT_3_125);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(210000, p), SAT_3_125 / 2);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(419999, p), SAT_3_125 / 2);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(420000, p), SAT_3_125 / 4);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(556759, p), SAT_3_125 / 4);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(556760, p), SAT_3_125 / 4);
+    BOOST_CHECK_EQUAL(GetBlockSubsidy(672678, p), SAT_3_125 / 8); // not A10, not B2
+    BOOST_CHECK_NE(GetBlockSubsidy(672678, p), SAT_20000);
 }
 
 BOOST_AUTO_TEST_SUITE_END()

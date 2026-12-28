@@ -45,7 +45,7 @@ Linux:   ~/.bitcoin/bmbnet/
 |------|------|
 | `src/util/chaintype.h` / `.cpp` | `BMBNET` 열거형 및 문자열 매핑 |
 | `src/chainparamsbase.cpp` | `-bmbnet` 매개변수 등록 |
-| `src/kernel/chainparams.cpp` / `.h` | `CBMBParams` (제네시스, 매직, 포트 등) |
+| `src/kernel/chainparams.cpp` / `.h` | `CBMBParams` (제네시스, 매직, 포트, BIP34/65/66/CSV 활성화 높이 1, `nMinimumChainWork` 등) |
 | `src/validation.cpp` / `.h` | 높이 1 코인베이스 상한(19,687,503.125 BMB + 수수료), bmbnet 3.125 BMB 반감 보조금, `check_pow` 전파 |
 | `src/rpc/mining.cpp` | `submitblock` 경로의 `check_pow`를 `fAllowSubmitBlockSkipPoW`에 따라 결정 (bmbnet은 `false`이므로 `nBits`/DAA 검사) |
 | `src/pow.cpp` | 높이 52,501부터 bmbnet에 Bitcoin ABC `aserti3-2d` ASERT 정확 구현 |
@@ -55,6 +55,8 @@ Linux:   ~/.bitcoin/bmbnet/
 ## 빌드 (Windows 예시)
 
 요구 사항: Visual Studio 2026(또는 호환 C++ 워크로드), CMake.
+
+의존성: Windows 빌드는 `vcpkg`로 의존성을 받습니다. Visual Studio의 "C++를 사용한 데스크톱 개발" 워크로드와 함께 vcpkg를 준비하고, `VCPKG_ROOT` 환경 변수를 vcpkg 폴더로 지정하세요(자세한 내용은 [doc/build-windows.md](doc/build-windows.md)). 동기화 스크립트용 Python에는 `pip install -r requirements.txt`로 `aiohttp`를 설치합니다.
 
 ```powershell
 # 프로젝트 루트에서 (preset 이름은 환경에 맞게)
@@ -103,6 +105,11 @@ cmake --build build --config Release
   2. 실패 시 캐시 DB 최대 height + 1
   3. 둘 다 없으면 1부터
 - 대용량 블록은 `bitcoin-cli -stdin submitblock` 사용 (명령줄 길이 제한 회피)
+- **자동 재구성(reorg) 복구**: 시작 전에 로컬 tip 해시와 익스플로러의 같은 높이 해시를 비교하고, 다르면 최대 `--max-reorg-depth`(기본 50)블록 뒤로 공통 조상을 찾아 고아 블록을 `invalidateblock`으로 무효화하고 캐시 DB의 해당 구간을 지운 뒤 정식 체인을 다시 받습니다. tip 해시 조회가 실패하거나 범위 안에서 공통 조상을 찾지 못하면 체인을 바꾸지 않고 **종료 코드 3**으로 중단합니다.
+- **블록 해시 1차 검증**: 익스플로러(또는 캐시)에서 받은 블록 hex의 80바이트 헤더를 double-SHA256 해서 익스플로러가 알려 준 블록 해시와 다르면 제출하지 않고 실패로 기록합니다.
+- 메모리 절감: 처리 범위를 `--chunk-size`(기본 1000)블록 단위로 나눠 미리 받습니다.
+- 종료 코드: `0` 성공, `1` 익스플로러 tip 조회 실패, `2` 일부 블록 제출 실패, `3` 재구성 검사/복구 실패로 안전 중단, `130` 사용자 중단
+- 노드 경로 옵션: `--datadir`, `--rpcport`, `--conf`를 주면 `bitcoin-cli`에 해당 옵션만 전달합니다(지정하지 않으면 기존과 동일하게 기본 경로·conf 사용).
 
 ### 사용 예
 
@@ -144,7 +151,7 @@ cmake --build build -j8
 
 기본 경로는 `~/.bitcoin`이고, bmbnet은 그 아래 `bmbnet/` 하위 폴더를 사용합니다. `-datadir` 없이 실행하는 체인들은 이 기본 경로를 공유합니다.
 
-데이터를 다른 디스크에 두려면 심볼릭 링크가 단순합니다. `sync_bmb_blocks.py`는 `bitcoin-cli`에 `-datadir`를 넘기지 않으므로, 링크를 쓰면 스크립트를 고치지 않아도 됩니다.
+데이터를 다른 디스크에 두려면 심볼릭 링크가 단순합니다. 데이터를 기본 경로가 아닌 곳에 두면 스크립트에 `--datadir`(필요하면 `--rpcport`, `--conf`)를 주면 되고, 심볼릭 링크를 쓰면 추가 옵션 없이 실행할 수 있습니다.
 
 ```bash
 # 예: HDD에 데이터를 두고 기본 경로로 연결
@@ -181,7 +188,7 @@ Ubuntu는 시스템 Python에 `pip` 설치를 막는 경우가 많습니다. 가
 ```bash
 python3 -m venv ~/ds
 source ~/ds/bin/activate
-pip install aiohttp
+pip install -r requirements.txt   # aiohttp>=3.8,<4
 ```
 
 `sync_bmb_blocks_cache.sqlite`는 노드 데이터 폴더가 아니라, 블록 hex를 담은 SQLite 캐시입니다. 다른 컴퓨터에서 이미 받아 둔 파일을 복사해 재사용할 수 있습니다. 다만 캐시만으로는 노드의 chainstate가 채워지지 않습니다.
@@ -201,6 +208,8 @@ pip install aiohttp
   --bitcoin-cli ./build/bin/bitcoin-cli \
   --cache-db /mnt/hdd/bmb-data/sync_bmb_blocks_cache.sqlite \
   --concurrency 5
+# 기본 경로가 아닌 데이터 디렉터리·RPC 포트를 쓸 때
+#   --datadir /mnt/hdd/bmb-data --rpcport 8337
 ```
 
 백그라운드 실행 예:
@@ -233,6 +242,20 @@ systemctl --user stop bmb-sync
 ```
 
 Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,334, 1,646–5,000 구간에 553개 공백은 API로 보완)를 사용해 높이 68,706까지 일괄 동기화를 완료했습니다. 체인 데이터 약 395MB, `initialblockdownload: false`. tip은 그 이후 더 늘어날 수 있습니다.
+
+### macOS 빌드
+
+Homebrew와 CMake를 사용합니다 (자세한 내용은 [doc/build-osx.md](doc/build-osx.md)).
+
+```bash
+brew install cmake boost pkgconf libevent sqlite capnp
+cmake -B build -DENABLE_IPC=OFF   # IPC가 필요 없으면
+cmake --build build -j$(sysctl -n hw.ncpu)
+python3 -m venv ~/ds && ~/ds/bin/pip install -r requirements.txt
+./build/bin/bitcoind -bmbnet -daemon
+```
+
+macOS 기본 데이터 디렉터리는 `~/Library/Application Support/Bitcoin/bmbnet/`입니다. macOS 빌드는 아직 이 저장소에서 직접 검증하지 않았습니다.
 
 ### Windows와 Linux 경로 차이
 
@@ -345,16 +368,16 @@ Ubuntu에서 확인한 예 (2026-12-01): 이전 작업용 캐시(높이 1–68,3
 
 ```powershell
 # 노드 실행 중 UTXO 스냅샷 (높이 예: 68000)
-.\build\bin\Debug\bitcoin-cli.exe -bmbnet dumptxoutset C:\Users\hello\AppData\Local\Bitcoin\bmbnet\utxo_h68000.dat
+.\build\bin\Debug\bitcoin-cli.exe -bmbnet dumptxoutset %APPDATA%\Bitcoin\bmbnet\utxo_h68000.dat
 ```
 
 ### 실행 (HTTP RPC 권장)
 
 ```powershell
 python quantum_scan.py `
-  --dump C:\Users\hello\AppData\Local\Bitcoin\bmbnet\utxo_h68000.dat `
+  --dump %APPDATA%\Bitcoin\bmbnet\utxo_h68000.dat `
   --rpc-url http://127.0.0.1:8337/ `
-  --cookie C:\Users\hello\AppData\Local\Bitcoin\bmbnet\.cookie `
+  --cookie %APPDATA%\Bitcoin\bmbnet\.cookie `
   --concurrency 4
 ```
 
@@ -400,9 +423,91 @@ bmbnet의 임시 동기화 우회를 실제 합의 규칙으로 교체했습니�
 
 ---
 
+## 내 원장 검증 기준값 · 대조 방법
+
+동기화를 마친 뒤 아래 기준값과 자기 노드의 결과를 비교하면, 익스플로러 화면이 아니라 **자기 노드가 직접 검증해 만든 원장**이 같은 상태인지 확인할 수 있습니다.
+
+기준 높이 **72,484** (2026-12-28, `/tmp` 격리 노드에 블록 1–72,484를 `submitblock`으로 새로 재주입해 기존 실행 노드와 대조한 값):
+
+| 항목 | 값 |
+|------|-----|
+| 높이 | `72484` |
+| `bestblockhash` | `000000000000020bb2185ee2a4836ae6c4dfce3110ddebbb1b9ece20938691fd` |
+| `chainwork` | `000000000000000000000000000000000000000000000063f404510e834a0867` |
+| `hash_serialized_3` | `bcec15aa61477d28b29ded25cd3964ce147a6f0991c45f24c40ce81b8f722793` |
+| `muhash` | `fa58a82e3c93913adb543c225260d3b517aa08e37da25291f8c9d3dd1a991736` |
+| `total_amount` | `19914012.5` BMB |
+| `txouts` | `473549` |
+
+대조 명령:
+
+```bash
+./build/bin/bitcoin-cli -bmbnet getblockhash 72484
+./build/bin/bitcoin-cli -bmbnet getblockheader 000000000000020bb2185ee2a4836ae6c4dfce3110ddebbb1b9ece20938691fd
+./build/bin/bitcoin-cli -bmbnet gettxoutsetinfo hash_serialized_3 72484
+./build/bin/bitcoin-cli -bmbnet gettxoutsetinfo muhash 72484
+```
+
+`gettxoutsetinfo ... 72484`는 높이 72484 시점의 UTXO 집합을 계산하므로, 노드가 그 뒤로 더 진행했어도 비교할 수 있습니다. 높이 72,484의 블록 해시가 다르면 다른 분기를 따르고 있는 것이고, 블록 해시는 같은데 UTXO 해시가 다르면 검증 규칙이나 데이터에 문제가 있는 것입니다. 이 기준값은 이 저장소 운영 환경에서 계산한 값이며, 공식 노드 소스가 공개되지 않아 공식 기준값과 대조한 것은 아닙니다. 서로 다른 사람이 독립적으로 계산한 값이 일치할수록 신뢰도가 높아집니다.
+
+## 신뢰 경계 · 탈중앙화 동기화
+
+- **로컬 노드가 검증하는 것**: 블록 해시 PoW, `nBits`/ASERT 난이도, 코인베이스 보조금 상한, BIP34/65/66/CSV/SegWit 규칙, 모든 거래의 스크립트·서명(`defaultAssumeValid = 0`이라 서명 검증을 건너뛰지 않음), UTXO 이중지불 여부.
+- **아직 외부에 의존하는 것**: 블록 데이터와 **어느 분기를 따를지**는 기본적으로 익스플로러 `blockchain.mobick.info` 한 곳에서 옵니다. `sync_bmb_blocks.py`의 자동 재구성 복구도 익스플로러 해시를 기준으로 `invalidateblock`을 호출합니다. 익스플로러가 멈추면 새 블록 동기화도 멈추고, 익스플로러가 유효하지만 다른 분기를 보여 주면 그 분기를 따라갈 수 있습니다(단, 합의 규칙에 어긋나는 블록은 로컬 노드가 거부합니다).
+- **다른 사용자 노드와 P2P로 연결**: bmbnet은 DNS 시드가 없으므로 상대 노드를 직접 지정합니다.
+
+```bash
+./build/bin/bitcoind -bmbnet -addnode=<상대 노드 IP 또는 호스트>:8338
+# 또는 실행 중인 노드에
+./build/bin/bitcoin-cli -bmbnet addnode <상대 노드 IP>:8338 add
+./build/bin/bitcoin-cli -bmbnet getpeerinfo
+```
+
+  P2P로 받은 블록도 같은 합의 규칙으로 검증됩니다. bmbnet의 `nMinimumChainWork`는 높이 72,390 시점 chainwork보다 낮은 보수적 값(`0x6000000000000000`)으로 설정되어 있어, 작업량이 적은 가짜 헤더 체인을 거르는 데 쓰입니다.
+- **블록 파일·캐시 공유**: 신뢰하는 다른 사용자의 노드를 정상 종료한 뒤 `blocks/` 디렉터리(`blk*.dat`, `rev*.dat`)를 복사하고 `-reindex`로 다시 검증하게 하거나, `sync_bmb_blocks_cache.sqlite` 캐시를 복사해 API 호출 없이 주입할 수 있습니다. 어느 경우든 블록은 자기 노드가 다시 검증하며, 결과는 위 기준값과 대조하세요.
+
+## 원장 분석 · 테스트 실행
+
+### 원장 분석
+
+모든 거래 조회를 하려면 `txindex=1`로 인덱스를 만듭니다(처음 켤 때 인덱스 구축에 시간이 걸립니다).
+
+```bash
+./build/bin/bitcoind -bmbnet -txindex=1 -daemon
+./build/bin/bitcoin-cli -bmbnet getindexinfo
+./build/bin/bitcoin-cli -bmbnet getrawtransaction <txid> true
+```
+
+특정 주소의 미사용 출력(UTXO)은 인덱스 없이 `scantxoutset`으로 조회할 수 있습니다.
+
+```bash
+./build/bin/bitcoin-cli -bmbnet scantxoutset start '["addr(<주소>)"]'
+```
+
+### 테스트 실행
+
+```bash
+cmake --build build --target bitcoind test_bitcoin -j6
+./build/bin/test_bitcoin --run_test='bmb*'
+./build/bin/test_bitcoin --run_test='gncnet*'
+./build/bin/test_bitcoin --run_test='pow_tests'
+
+python3 test/functional/feature_height1_cb_exception_bmbnet.py --configfile=build/test/config.ini
+python3 test/functional/feature_submitblock_pow_guard_bmbnet.py --configfile=build/test/config.ini
+```
+
+## bmbnet BIP 활성화 높이와 `nMinimumChainWork` (2026-12-28)
+
+- `bmbnet`의 `BIP34Height`, `BIP66Height`, `BIP65Height`, `CSVHeight`를 비트코인 메인넷 값(227,931 / 363,725 / 388,381 / 419,328)에서 **모두 1**로 바꿨습니다. 이전 값에서는 현재 높이(약 72,000)까지 이 네 규칙이 적용되지 않았습니다. `BIP34Hash`는 실제 높이 1 블록 해시 `00000000b90e2f31ce2cf3a9aa8a1f201d410ad4338ef9a5c34488d79efc6201`로 설정했습니다(BIP30 검사 생략 판단에만 사용). SegWit은 원래부터 높이 1입니다.
+- `bmbnet`의 `nMinimumChainWork`를 `0x0000000000000000000000000000000000000000000000600000000000000000`으로 설정했습니다(높이 72,390 chainwork `0x63d7e3851d2e9f2594`보다 낮음). `submitblock` 주입에는 영향이 없습니다.
+- 검증: `/tmp` 격리 노드에 실제 블록 1–72,484를 재주입해 실패 0건이었고, 0–72,484 전체 블록 해시와 높이 72,484 UTXO 해시가 기존 실행 노드와 일치했습니다.
+- **한계**: 공식 모빅 노드 소스가 공개되지 않았으므로, BIP 활성화 높이와 최소 체인 작업량 같은 합의 파라미터는 실제 체인 데이터를 관찰해 정한 값입니다. 공식 규칙과 다를 가능성을 배제할 수 없습니다.
+
 ## 알려진 한계 · 다음 단계
 
 - [x] bmbnet: `aserti3-2d` ASERT 정확 구현 및 `submitblock`의 `nBits`/DAA 검사 재활성화 (`fAllowSubmitBlockSkipPoW = false`). gncnet은 임시 nBits 생략을 유지  
+- [x] bmbnet: BIP34/65/66/CSV를 높이 1부터 적용, `nMinimumChainWork` 보수적 기준값 설정  
+- [ ] 익스플로러 단일 출처 의존 완화 (사용자 노드 간 P2P 공유, 복수 출처 대조)  
 - [ ] Electrs 등 라이트 클라이언트용 서버를 BMB에 맞게 구성  
 - [ ] 새 블록 폴링으로 `sync_bmb_blocks.py` 주기 실행 (상시 팔로잉)  
 - [ ] Release 빌드 + 백그라운드/서비스 운영  

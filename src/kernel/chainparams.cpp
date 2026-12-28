@@ -245,11 +245,15 @@ public:
         consensus.signet_blocks = false;
         consensus.signet_challenge.clear();
         consensus.nSubsidyHalvingInterval = 210000;
-        consensus.BIP34Height = 227931;
-        consensus.BIP34Hash = uint256{"000000000000024b89b42a942fe0d9fea3bb44ab7bd1b19115dd6a759c0808b8"};
-        consensus.BIP65Height = 388381;
-        consensus.BIP66Height = 363725;
-        consensus.CSVHeight = 419328;
+        // bmbnet: BIP34/66/65/CSV are enforced from height 1. Cached real blocks from
+        // height 1 follow the BIP34 coinbase-height format, so the Bitcoin mainnet
+        // activation heights (which left these rules off below ~228k) are not used.
+        // BIP34Hash is the real height-1 block hash (used only for the BIP30 skip check).
+        consensus.BIP34Height = 1;
+        consensus.BIP34Hash = uint256{"00000000b90e2f31ce2cf3a9aa8a1f201d410ad4338ef9a5c34488d79efc6201"};
+        consensus.BIP65Height = 1;
+        consensus.BIP66Height = 1;
+        consensus.CSVHeight = 1;
         consensus.SegwitHeight = 1;
         consensus.MinBIP9WarningHeight = 711648;
         consensus.powLimit = uint256{"00000000ffffffffffffffffffffffffffffffffffffffffffffffffffffffff"};
@@ -271,7 +275,9 @@ public:
 
         ApplyDeploymentOptions(opts.dep_opts);
 
-        consensus.nMinimumChainWork = uint256{};
+        // Conservative anti-DoS floor for P2P sync: below the chainwork at height 72,390
+        // (0x63d7e3851d2e9f2594). Does not affect submitblock injection.
+        consensus.nMinimumChainWork = uint256{"0000000000000000000000000000000000000000000000600000000000000000"};
         consensus.defaultAssumeValid = uint256{};
 
         pchMessageStart[0] = 0x1e;

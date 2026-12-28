@@ -87,15 +87,45 @@ BOOST_AUTO_TEST_CASE(gncnet_spacing_and_no_retargeting)
     BOOST_CHECK(!p.fPowNoRetargeting);
 }
 
-BOOST_AUTO_TEST_CASE(m3_assumevalid_minchainwork_remain_empty)
+BOOST_AUTO_TEST_CASE(m3_assumevalid_minchainwork)
 {
-    // Spec §3.2 M3 / §9: do not invent values. Keep empty until after local rebuild.
-    for (const char* chain : {"gncnet", "bmbnet"}) {
+    // gncnet: still empty. bmbnet: conservative nMinimumChainWork floor (below height
+    // 72,390 chainwork); defaultAssumeValid stays empty so every script is verified.
+    {
+        const auto holder = NamedParams(*this, "gncnet");
+        BOOST_CHECK_MESSAGE(BmbMinimumChainWork(*holder) == uint256{}, "gncnet nMinimumChainWork must stay empty");
+        BOOST_CHECK_MESSAGE(BmbDefaultAssumeValid(*holder) == uint256{}, "gncnet defaultAssumeValid must stay empty");
+    }
+    {
+        const auto holder = NamedParams(*this, "bmbnet");
+        const uint256 floor{"0000000000000000000000000000000000000000000000600000000000000000"};
+        const uint256 work_72390{"000000000000000000000000000000000000000000000063d7e3851d2e9f2594"};
+        BOOST_CHECK(BmbMinimumChainWork(*holder) == floor);
+        BOOST_CHECK(BmbMinimumChainWork(*holder) != uint256{});
+        BOOST_CHECK(BmbMinimumChainWork(*holder) < work_72390);
+        BOOST_CHECK_MESSAGE(BmbDefaultAssumeValid(*holder) == uint256{}, "bmbnet defaultAssumeValid must stay empty");
+    }
+}
+
+BOOST_AUTO_TEST_CASE(bmbnet_buried_deployments_active_from_height_1)
+{
+    const auto bmb = NamedParams(*this, "bmbnet");
+    const auto& p = bmb->GetConsensus();
+    BOOST_CHECK_EQUAL(p.BIP34Height, 1);
+    BOOST_CHECK(p.BIP34Hash == uint256{"00000000b90e2f31ce2cf3a9aa8a1f201d410ad4338ef9a5c34488d79efc6201"});
+    BOOST_CHECK_EQUAL(p.BIP66Height, 1);
+    BOOST_CHECK_EQUAL(p.BIP65Height, 1);
+    BOOST_CHECK_EQUAL(p.CSVHeight, 1);
+    BOOST_CHECK_EQUAL(p.SegwitHeight, 1);
+
+    // Isolation: gncnet and Bitcoin mainnet keep the Bitcoin mainnet activation heights.
+    for (const char* chain : {"gncnet", "main"}) {
         const auto holder = NamedParams(*this, chain);
-        BOOST_CHECK_MESSAGE(BmbMinimumChainWork(*holder) == uint256{},
-                            std::string(chain) + " nMinimumChainWork must stay empty");
-        BOOST_CHECK_MESSAGE(BmbDefaultAssumeValid(*holder) == uint256{},
-                            std::string(chain) + " defaultAssumeValid must stay empty");
+        const auto& q = holder->GetConsensus();
+        BOOST_CHECK_EQUAL(q.BIP34Height, 227931);
+        BOOST_CHECK_EQUAL(q.BIP66Height, 363725);
+        BOOST_CHECK_EQUAL(q.BIP65Height, 388381);
+        BOOST_CHECK_EQUAL(q.CSVHeight, 419328);
     }
 }
 
