@@ -107,7 +107,24 @@ CoinStatsIndex::CoinStatsIndex(std::unique_ptr<interfaces::Chain> chain, size_t 
 
 bool CoinStatsIndex::CustomAppend(const interfaces::BlockInfo& block)
 {
-    const CAmount block_subsidy{GetBlockSubsidy(block.height, Params().GetConsensus())};
+    CAmount block_subsidy{GetBlockSubsidy(block.height, Params().GetConsensus())};
+    // Account for the special bmbnet migration distribution at height 1.
+    // This only affects statistics; consensus validation is unchanged.
+    if (block.height == 1 && Params().GetConsensus().fBmbHeight1CoinbaseException) {
+        assert(block.data);
+        CAmount migration_amount{0};
+        for (size_t i = 0; i < block.data->vtx.size(); ++i) {
+            const auto& tx{block.data->vtx[i]};
+            migration_amount += tx->GetValueOut();
+            if (i > 0) {
+                const auto& tx_undo{Assert(block.undo_data)->vtxundo.at(i - 1)};
+                for (const auto& coin : tx_undo.vprevout) {
+                    migration_amount -= coin.out.nValue;
+                }
+            }
+        }
+        if (migration_amount > block_subsidy) block_subsidy = migration_amount;
+    }
     m_total_subsidy += block_subsidy;
 
     // Ignore genesis block

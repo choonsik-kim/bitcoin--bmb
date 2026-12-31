@@ -441,14 +441,23 @@ bmbnet의 임시 동기화 우회를 실제 합의 규칙으로 교체했습니�
 
 대조 명령:
 
+특정 높이의 원장을 조회하려면 기본값으로 꺼져 있는 `coinstatsindex`를 켜야 합니다. 기존 노드를 종료하고, 사용 중이던 실행 옵션을 그대로 유지한 채 `-coinstatsindex=1`을 추가해 다시 시작하세요. 또는 `bitcoin.conf`의 `[bmbnet]` 항목에 `coinstatsindex=1`을 추가한 뒤 기존 옵션으로 다시 시작할 수 있습니다. 이 기능을 쓰려면 bmbnet 1번 블록의 초기 배분을 인덱스에 반영하는 수정이 포함된 버전이 필요합니다.
+
+```bash
+./build/bin/bitcoin-cli -bmbnet getindexinfo coinstatsindex
+```
+
+`coinstatsindex`의 `best_block_height`가 72484 이상이면 다음 명령으로 비교하세요.
+
 ```bash
 ./build/bin/bitcoin-cli -bmbnet getblockhash 72484
 ./build/bin/bitcoin-cli -bmbnet getblockheader 000000000000020bb2185ee2a4836ae6c4dfce3110ddebbb1b9ece20938691fd
-./build/bin/bitcoin-cli -bmbnet gettxoutsetinfo hash_serialized_3 72484
 ./build/bin/bitcoin-cli -bmbnet gettxoutsetinfo muhash 72484
 ```
 
-`gettxoutsetinfo ... 72484`는 높이 72484 시점의 UTXO 집합을 계산하므로, 노드가 그 뒤로 더 진행했어도 비교할 수 있습니다. 높이 72,484의 블록 해시가 다르면 다른 분기를 따르고 있는 것이고, 블록 해시는 같은데 UTXO 해시가 다르면 검증 규칙이나 데이터에 문제가 있는 것입니다. 이 기준값은 이 저장소 운영 환경에서 계산한 값이며, 공식 노드 소스가 공개되지 않아 공식 기준값과 대조한 것은 아닙니다. 서로 다른 사람이 독립적으로 계산한 값이 일치할수록 신뢰도가 높아집니다.
+`hash_serialized_3`는 특정 과거 높이로 조회할 수 없습니다. 인덱스 없이 비교하려면 별도의 새 노드를 만들고 `sync_bmb_blocks.py`에 `--start-height 1 --end-height 72484`를 지정해 동기화하세요. 해당 임시 노드의 높이가 정확히 72484인지 확인한 뒤, 그 노드에 `gettxoutsetinfo hash_serialized_3`와 `gettxoutsetinfo muhash`를 높이 인수 없이 실행합니다.
+
+`gettxoutsetinfo muhash 72484`는 높이 72484 시점의 UTXO 집합을 계산하므로, 노드가 그 뒤로 더 진행했어도 비교할 수 있습니다. 높이 72,484의 블록 해시가 다르면 다른 분기를 따르고 있는 것이고, 블록 해시는 같은데 UTXO 해시가 다르면 검증 규칙이나 데이터에 문제가 있는 것입니다. 이 기준값은 이 저장소 운영 환경에서 계산한 값이며, 공식 노드 소스가 공개되지 않아 공식 기준값과 대조한 것은 아닙니다. 서로 다른 사람이 독립적으로 계산한 값이 일치할수록 신뢰도가 높아집니다.
 
 ## 신뢰 경계 · 탈중앙화 동기화
 

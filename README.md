@@ -444,14 +444,23 @@ Reference height **72,484** (2026-12-28; blocks 1–72,484 were re-injected with
 
 Comparison commands:
 
+Querying the ledger at a specific height requires `coinstatsindex`, which is disabled by default. Stop the existing node and restart it with your existing options plus `-coinstatsindex=1`. Alternatively, add `coinstatsindex=1` under `[bmbnet]` in `bitcoin.conf` and restart with your existing options. This requires a version that includes the fix accounting for the initial bmbnet distribution at height 1 in this index.
+
+```bash
+./build/bin/bitcoin-cli -bmbnet getindexinfo coinstatsindex
+```
+
+Once `best_block_height` for `coinstatsindex` is at least 72484, compare with the following commands:
+
 ```bash
 ./build/bin/bitcoin-cli -bmbnet getblockhash 72484
 ./build/bin/bitcoin-cli -bmbnet getblockheader 000000000000020bb2185ee2a4836ae6c4dfce3110ddebbb1b9ece20938691fd
-./build/bin/bitcoin-cli -bmbnet gettxoutsetinfo hash_serialized_3 72484
 ./build/bin/bitcoin-cli -bmbnet gettxoutsetinfo muhash 72484
 ```
 
-`gettxoutsetinfo ... 72484` computes the UTXO set as of height 72,484, so you can compare even if your node has advanced further. If the block hash at height 72,484 differs, your node follows a different branch; if the block hash matches but the UTXO hash differs, there is a problem with the validation rules or data. These reference values were computed in this repository's operating environment; because the official node source is not public, they have not been checked against an official reference. Agreement between values computed independently by different people increases confidence.
+`hash_serialized_3` cannot query a specific past height. To compare without the index, create a separate new node and sync it with `sync_bmb_blocks.py --start-height 1 --end-height 72484` (also specify the appropriate `--bitcoin-cli`, `--datadir`, and `--rpcport` options). After confirming that the temporary node is exactly at height 72484, run `gettxoutsetinfo hash_serialized_3` and `gettxoutsetinfo muhash` without a height argument against that node.
+
+`gettxoutsetinfo muhash 72484` computes the UTXO set as of height 72,484, so you can compare even if your node has advanced further. If the block hash at height 72,484 differs, your node follows a different branch; if the block hash matches but the UTXO hash differs, there is a problem with the validation rules or data. These reference values were computed in this repository's operating environment; because the official node source is not public, they have not been checked against an official reference. Agreement between values computed independently by different people increases confidence.
 
 ## Trust boundaries and decentralized sync
 
